@@ -114,6 +114,8 @@ export const BREATH_DIRECTIONS: Record<BreathLevel, string> = {
     "Make human breath sounds vivid and emotionally expressive—audible inhales, sighs, breath catches, vocal airiness, and realistic throat/breath texture like intimate live conversation.",
 };
 
+export type VoiceAgeGroup = "adult" | "child" | "teen" | "senior";
+
 export interface ApsaraVoice {
   id: string;
   name: string;
@@ -129,6 +131,10 @@ export interface ApsaraVoice {
   conversationalPersona: string;
   conversationalSample: string;
   prebuiltVoice: PrebuiltGeminiVoice;
+  ageGroup?: VoiceAgeGroup;
+  ageYears?: number;
+  ageLabel?: string;
+  origin?: "apsara" | "youth_design" | "senior_design";
 }
 
 export type PresetKey = "news_anchor" | "storyteller" | "short_reel" | "teacher";
@@ -669,6 +675,376 @@ export const APSARA_VOICES: ApsaraVoice[] = [
     conversationalSample:
       "ចាស ល្អណាស់ប្អូន! <breath> ការនិយាយដោយមានការដកដង្ហើម និងអារម្មណ៍ពិត ធ្វើឱ្យភាសាខ្មែរយើងកាន់តែមានជីវិត។",
     prebuiltVoice: "Kore",
+  },
+  // Child & Youth Voices (Ages 5–18 · Female & Male)
+  {
+    id: "20101",
+    name: "Bopha (បុប្ផា)",
+    language: "Khmer",
+    gender: "female",
+    category: "Child 5-7",
+    format: "wav",
+    filePath: "Bopha.wav",
+    sampleUrl: "/assets/samples/Bopha.wav",
+    refText:
+      "ម៉ាក់ៗ! ថ្ងៃនេះកូនសប្បាយចិត្តណាស់ ព្រោះគ្រូបង្រៀនឱ្យរូបផ្កាយមាសមួយនៅលើសៀវភៅកូន!",
+    recommendedPreset: "short_reel",
+    khmerRole: "កុមារីអាយុ ៦ ឆ្នាំ (៥–៧ ឆ្នាំ) ក្រមិចក្រមើម",
+    conversationalPersona:
+      "Sweet, innocent 6-year-old Cambodian little girl voice—high light pediatric pitch, playful joyful giggles, curious childlike wonder, cute emotional pouting when sad, and soft quick child breaths",
+    conversationalSample:
+      "ម៉ាក់ៗ! <gasp> <breath> មើលនោះហ្ន៎! មេអំបៅពណ៌ស្អាតណាស់! <laugh> ខ្ញុំសុំទៅលេងនៅសួនច្បារបន្តិចបានអត់ម៉ាក់?",
+    prebuiltVoice: "Zephyr",
+    ageGroup: "child",
+    ageYears: 6,
+    ageLabel: "កុមារី ៥–៧ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20102",
+    name: "Vireak (វិរៈ)",
+    language: "Khmer",
+    gender: "male",
+    category: "Child 5-7",
+    format: "wav",
+    filePath: "Vireak.wav",
+    sampleUrl: "/assets/samples/Vireak.wav",
+    refText:
+      "ប៉ាៗ! មើលយន្តហោះក្រដាសដែលកូនបត់នេះហ្ន៎ វាហោះបានខ្ពស់ហើយឆ្ងាយមែនទែន!",
+    recommendedPreset: "short_reel",
+    khmerRole: "កុមារាអាយុ ៦ ឆ្នាំ (៥–៧ ឆ្នាំ) រហ័សរហួន",
+    conversationalPersona:
+      "Playful, energetic 6-year-old Cambodian little boy voice—bright high child pitch, enthusiastic gasps, spontaneous cheerful laughs, tearful sniffling when upset, and lively quick childlike breaths",
+    conversationalSample:
+      "ប៉ាៗ! <laugh> <breath> ថ្ងៃនេះកូនគូររូបដំរីបានធំជាងគេក្នុងថ្នាក់ណា៎! ស្អែកប៉ាជូនកូនទៅមើលដំរីពិតៗបានអត់?",
+    prebuiltVoice: "Puck",
+    ageGroup: "child",
+    ageYears: 6,
+    ageLabel: "កុមារា ៥–៧ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20103",
+    name: "Kanya (កញ្ញា)",
+    language: "Khmer",
+    gender: "female",
+    category: "Child 8-12",
+    format: "wav",
+    filePath: "Kanya.wav",
+    sampleUrl: "/assets/samples/Kanya.wav",
+    refText:
+      "សួស្តីមិត្តភក្តិទាំងអស់គ្នា! ថ្ងៃនេះខ្ញុំចង់និទានរឿងនិទានខ្មែរដ៏ជក់ចិត្តមួយជូនអ្នកទាំងអស់គ្នាស្តាប់។",
+    recommendedPreset: "storyteller",
+    khmerRole: "ក្មេងស្រីអាយុ ១០ ឆ្នាំ (៨–១២ ឆ្នាំ) រួសរាយ",
+    conversationalPersona:
+      "Cheerful, expressive 10-year-old Cambodian pre-teen girl voice—clear youthful treble pitch, eager lively storytelling energy, genuine giggles, fragile tearful emotion when sad, and natural breaths",
+    conversationalSample:
+      "អូយ មិត្តភក្តិ! <breath> ស្អែកអ្នកគ្រូឱ្យយើងនិទានរឿងមុខថ្នាក់ណា៎! <laugh> ខ្ញុំរំភើបផងភ័យផង តែប្រាកដជាធ្វើបានល្អ!",
+    prebuiltVoice: "Zephyr",
+    ageGroup: "child",
+    ageYears: 10,
+    ageLabel: "ក្មេងស្រី ៨–១២ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20104",
+    name: "Pich (ពេជ្រ)",
+    language: "Khmer",
+    gender: "male",
+    category: "Child 8-12",
+    format: "wav",
+    filePath: "Pich.wav",
+    sampleUrl: "/assets/samples/Pich.wav",
+    refText:
+      "ល្ងាចនេះបន្ទាប់ពីធ្វើកិច្ចការផ្ទះរួចហើយ ពួកយើងទៅទាត់បាល់នៅទីលានសាលាជាមួយគ្នាណា៎!",
+    recommendedPreset: "short_reel",
+    khmerRole: "ក្មេងប្រុសអាយុ ១០ ឆ្នាំ (៨–១២ ឆ្នាំ) ស្វាហាប់",
+    conversationalPersona:
+      "Spontaneous, spirited 10-year-old Cambodian pre-teen boy voice—clear pre-pubescent youthful pitch, bright energetic inflection, playful teasing chuckles, and lively audible breaths",
+    conversationalSample:
+      "ហ៊ើយ ពួកម៉ាក! <laugh> <breath> ល្ងាចនេះទំនេរអត់? តោះទៅទាត់បាល់នៅទីលានសាលាជាមួយគ្នា ឆាប់ឡើង!",
+    prebuiltVoice: "Puck",
+    ageGroup: "child",
+    ageYears: 10,
+    ageLabel: "ក្មេងប្រុស ៨–១២ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20105",
+    name: "Sreyneat (ស្រីនាថ)",
+    language: "Khmer",
+    gender: "female",
+    category: "Teen 13-15",
+    format: "wav",
+    filePath: "Sreyneat.wav",
+    sampleUrl: "/assets/samples/Sreyneat.wav",
+    refText:
+      "នៅពេលដែលយើងជួយពន្យល់មេរៀនគ្នាទៅវិញទៅមក ការសិក្សានៅថ្នាក់មធ្យមកាន់តែសប្បាយ និងងាយយល់ជាងមុន។",
+    recommendedPreset: "teacher",
+    khmerRole: "យុវតីអាយុ ១៤ ឆ្នាំ (១៣–១៥ ឆ្នាំ) ទន់ភ្លន់",
+    conversationalPersona:
+      "Sincere, expressive 14-year-old Cambodian early-teen girl voice—fresh adolescent warmth, gentle shy laughter, heartfelt emotional sensitivity, audible sighs, and natural human breathing",
+    conversationalSample:
+      "ហ្អឺ... <breath> លំហាត់គណិតវិទ្យាថ្ងៃនេះពិបាកដល់ហើយ! <breath> តែសំណាងល្អមានឯងជួយពន្យល់ អរគុណច្រើនណា៎មិត្ត!",
+    prebuiltVoice: "Kore",
+    ageGroup: "teen",
+    ageYears: 14,
+    ageLabel: "យុវតី ១៣–១៥ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20106",
+    name: "Visal (វិសាល)",
+    language: "Khmer",
+    gender: "male",
+    category: "Teen 13-15",
+    format: "wav",
+    filePath: "Visal.wav",
+    sampleUrl: "/assets/samples/Visal.wav",
+    refText:
+      "ឆ្នាំនេះក្រុមកីឡាសាលារបស់យើងបានខិតខំហ្វឹកហាត់ជាមួយគ្នាខ្លាំងណាស់ រហូតដល់ទទួលបានជ័យជម្នះ។",
+    recommendedPreset: "short_reel",
+    khmerRole: "យុវជនអាយុ ១៤ ឆ្នាំ (១៣–១៥ ឆ្នាំ) ស្វាហាប់",
+    conversationalPersona:
+      "Authentic 14-year-old Cambodian early-teen boy voice—fresh adolescent warmth transitioning toward youth pitch, candid humor, excited gasps, genuine emotion, and relaxed audible breaths",
+    conversationalSample:
+      "អូ៎ មែនហ្អី?! <gasp> <breath> ស្មានមិនដល់សោះថាថ្នាក់យើងឈ្នះពានកីឡាឆ្នាំនេះ! <laugh> សប្បាយចិត្តណាស់!",
+    prebuiltVoice: "Puck",
+    ageGroup: "teen",
+    ageYears: 14,
+    ageLabel: "យុវជន ១៣–១៥ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20107",
+    name: "Chanthou (ចន្ធូ)",
+    language: "Khmer",
+    gender: "female",
+    category: "Teen 16-18",
+    format: "wav",
+    filePath: "Chanthou.wav",
+    sampleUrl: "/assets/samples/Chanthou.wav",
+    refText:
+      "ជាសិស្សវិទ្យាល័យឆ្នាំចុងក្រោយ ពួកយើងខិតខំរៀនសូត្រផង និងរក្សាអនុស្សាវរីយ៍ល្អៗជាមួយមិត្តភក្តិផង។",
+    recommendedPreset: "storyteller",
+    khmerRole: "យុវតីអាយុ ១៧ ឆ្នាំ (១៦–១៨ ឆ្នាំ) រស់រវើក",
+    conversationalPersona:
+      "Vibrant, expressive 17-year-old Cambodian high-school senior girl voice—fresh youthful radiance, dreamy storytelling charm, heartfelt tearful emotion, sparkling chuckles, and realistic breaths",
+    conversationalSample:
+      "ចាស... <breath> រដូវប្រឡងបាក់ឌុបជិតមកដល់ហើយ បេះដូងលោតញាប់រាល់ថ្ងៃ! <laugh> តែយើងត្រូវតែតស៊ូជាមួយគ្នាណា៎!",
+    prebuiltVoice: "Zephyr",
+    ageGroup: "teen",
+    ageYears: 17,
+    ageLabel: "យុវតី ១៦–១៨ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  {
+    id: "20108",
+    name: "Ratanak (រតនៈ)",
+    language: "Khmer",
+    gender: "male",
+    category: "Teen 16-18",
+    format: "wav",
+    filePath: "Ratanak.wav",
+    sampleUrl: "/assets/samples/Ratanak.wav",
+    refText:
+      "សួស្តីមិត្តភក្តិទាំងអស់គ្នា នៅអាយុដប់ប្រាំបីឆ្នាំនេះ យើងចាប់ផ្តើមត្រៀមខ្លួនសម្រាប់ជីវិតសាកលវិទ្យាល័យ និងអនាគតថ្មី។",
+    recommendedPreset: "news_anchor",
+    khmerRole: "យុវជនអាយុ ១៨ ឆ្នាំ (១៦–១៨ ឆ្នាំ) ក្លៀវក្លា",
+    conversationalPersona:
+      "Confident yet relatable 18-year-old Cambodian late-teen young man voice—fresh youthful tenor-baritone, genuine emotional depth, lively camaraderie, and natural conversational breaths",
+    conversationalSample:
+      "បាទ សួស្តីមិត្តភក្តិ! <breath> ឆ្នាំនេះអាយុដប់ប្រាំបីឆ្នាំហើយ ដល់ពេលចាប់ផ្តើមសុបិនថ្មីនៅសាកលវិទ្យាល័យទាំងអស់គ្នា!",
+    prebuiltVoice: "Fenrir",
+    ageGroup: "teen",
+    ageYears: 18,
+    ageLabel: "យុវជន ១៦–១៨ ឆ្នាំ",
+    origin: "youth_design",
+  },
+  // Senior & Elderly Voices (Ages 60–100 · Female & Male)
+  {
+    id: "30101",
+    name: "Om Srey Sokha (អ៊ំស្រី សុខា)",
+    language: "Khmer",
+    gender: "female",
+    category: "Senior 60-69",
+    format: "wav",
+    filePath: "Om_Srey_Sokha.wav",
+    sampleUrl: "/assets/samples/Om_Srey_Sokha.wav",
+    refText:
+      "សួស្តីកូនចៅទាំងអស់គ្នា! ថ្ងៃនេះអ៊ំស្រីចង់ផ្តាំផ្ញើពាក្យពេចន៍កក់ក្តៅ និងរឿងរ៉ាវបទពិសោធន៍ជីវិតខ្លះៗទុកជាមេរៀនសម្រាប់ក្មេងៗជំនាន់ក្រោយ។",
+    recommendedPreset: "teacher",
+    khmerRole: "អ៊ំស្រីអាយុ ៦៣ ឆ្នាំ (៦០–៦៩ ឆ្នាំ) កក់ក្តៅ",
+    conversationalPersona:
+      "Warm, mature 63-year-old Cambodian auntie voice—seasoned lower mature female timbre, affectionate village warmth, gentle chuckles, comforting sighs, and unhurried natural breaths",
+    conversationalSample:
+      "អូ៎ កូនចៅមកលេងផ្ទះអ៊ំហ្អី? <laugh> <breath> ចូលមកអង្គុយលេងសិនមកកូន អ៊ំទើបតែដាំទឹកតែក្តៅៗរួចមិញនេះទេ!",
+    prebuiltVoice: "Kore",
+    ageGroup: "senior",
+    ageYears: 63,
+    ageLabel: "អ៊ំស្រី ៦០–៦៩ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30102",
+    name: "Om Pros Samath (អ៊ំប្រុស សំអាត)",
+    language: "Khmer",
+    gender: "male",
+    category: "Senior 60-69",
+    format: "wav",
+    filePath: "Om_Pros_Samath.wav",
+    sampleUrl: "/assets/samples/Om_Pros_Samath.wav",
+    refText:
+      "ក្នុងវ័យហុកសិបប្រាំឆ្នាំនេះ អ៊ំបានឆ្លងកាត់រឿងរ៉ាវសប្បាយ និងទុក្ខលំបាកជាច្រើន ដែលបង្រៀនឱ្យចេះអត់ធ្មត់ និងស្រឡាញ់គ្រួសារ។",
+    recommendedPreset: "storyteller",
+    khmerRole: "អ៊ំប្រុសអាយុ ៦៥ ឆ្នាំ (៦០–៦៩ ឆ្នាំ) សុភាព",
+    conversationalPersona:
+      "Seasoned, kind-hearted 65-year-old Cambodian elder uncle voice—steady warm mature baritone, wise measured cadence, reassuring warm laughs, and calm audible breaths",
+    conversationalSample:
+      "ហ៊ឹម... <breath> កូនចៅអើយ ជីវិតមនុស្សយើងកុំអាលបាក់ទឹកចិត្តពេកណា៎ <breath> ពេលភ្លៀងរាំង ថ្ងៃស្អែកមេឃនឹងស្រឡះវិញហើយ។",
+    prebuiltVoice: "Charon",
+    ageGroup: "senior",
+    ageYears: 65,
+    ageLabel: "អ៊ំប្រុស ៦០–៦៩ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30103",
+    name: "Yeay Malis (លោកយាយ ម៉ាលីស)",
+    language: "Khmer",
+    gender: "female",
+    category: "Senior 70-79",
+    format: "wav",
+    filePath: "Yeay_Malis.wav",
+    sampleUrl: "/assets/samples/Yeay_Malis.wav",
+    refText:
+      "កាលពីយាយនៅក្មេង ពេលល្ងាចម្តងៗចាស់ៗតែងតែអង្គុយក្រោមដើមស្វាយ និទានរឿងព្រេងខ្មែរឱ្យចៅៗស្តាប់យ៉ាងសប្បាយរីករាយ។",
+    recommendedPreset: "storyteller",
+    khmerRole: "លោកយាយអាយុ ៧៤ ឆ្នាំ (៧០–៧៩ ឆ្នាំ) និទានរឿង",
+    conversationalPersona:
+      "Gentle, loving 74-year-old Cambodian grandmother voice—softly aged slightly raspy-warm elderly female timbre, unhurried nostalgic storytelling rhythm, tender sighs, and soft elderly breaths",
+    conversationalSample:
+      "ចៅសម្លាញ់យាយ... <breath> មកអង្គុយជិតយាយមក <laugh> យប់នេះយាយនឹងនិទានរឿងព្រេងបុរាណមួយឱ្យចៅស្តាប់មុនចូលគេងណា៎។",
+    prebuiltVoice: "Kore",
+    ageGroup: "senior",
+    ageYears: 74,
+    ageLabel: "លោកយាយ ៧០–៧៩ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30104",
+    name: "Ta Sun (លោកតា ស៊ុន)",
+    language: "Khmer",
+    gender: "male",
+    category: "Senior 70-79",
+    format: "wav",
+    filePath: "Ta_Sun.wav",
+    sampleUrl: "/assets/samples/Ta_Sun.wav",
+    refText:
+      "តាមានអាយុចិតសិបប្រាំមួយឆ្នាំហើយ តែរាល់ពេលបានឃើញចៅៗរៀនសូត្រពូកែ និងស្គាល់ខុសត្រូវ តាសប្បាយចិត្តណាស់។",
+    recommendedPreset: "storyteller",
+    khmerRole: "លោកតាអាយុ ៧៦ ឆ្នាំ (៧០–៧៩ ឆ្នាំ) ចាស់ទុំ",
+    conversationalPersona:
+      "Wise, soothing 76-year-old Cambodian grandfather voice—aged warm low resonance with gentle elderly grain, patient unhurried pauses, warm nostalgic chuckles, and deep steady breaths",
+    conversationalSample:
+      "ហ្នឹងហើយចៅ... <breath> សម័យតានៅពីក្មេងមិនទាន់មានរបស់ទំនើបអ៊ីចឹងទេ <laugh> តែមនុស្សម្នារស់នៅជួយទុក្ខធុរៈគ្នាកក់ក្តៅណាស់។",
+    prebuiltVoice: "Charon",
+    ageGroup: "senior",
+    ageYears: 76,
+    ageLabel: "លោកតា ៧០–៧៩ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30105",
+    name: "Yeay Chantrea (លោកយាយ ចន្ទ្រា)",
+    language: "Khmer",
+    gender: "female",
+    category: "Senior 80-89",
+    format: "wav",
+    filePath: "Yeay_Chantrea.wav",
+    sampleUrl: "/assets/samples/Yeay_Chantrea.wav",
+    refText:
+      "ចៅអើយ យាយអាយុប៉ែតសិបប្រាំឆ្នាំហើយ សំឡេងរាងញ័របន្តិចមែន តែក្តីស្រឡាញ់ចំពោះកូនចៅនៅតែពេញបេះដូងដដែល។",
+    recommendedPreset: "storyteller",
+    khmerRole: "លោកយាយអាយុ ៨៥ ឆ្នាំ (៨០–៨៩ ឆ្នាំ) សំឡេងញ័រ",
+    conversationalPersona:
+      "Frail, deeply affectionate 85-year-old Cambodian great-grandmother voice—aged thinner trembling elderly cadence, slower deliberate phrasing, poignant sighs, tearful tenderness, and audible fragile breaths",
+    conversationalSample:
+      "ចៅ... <breath> ថ្ងៃនេះម៉េចក៏មកយូរម្ល៉េះ? <breath> យាយអង្គុយចាំផ្លូវចៅតាំងពីព្រឹក <breath> មកឱ្យយាយមើលមុខបន្តិចមកកូន...",
+    prebuiltVoice: "Kore",
+    ageGroup: "senior",
+    ageYears: 85,
+    ageLabel: "លោកយាយ ៨០–៨៩ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30106",
+    name: "Ta Keo (លោកតា កែវ)",
+    language: "Khmer",
+    gender: "male",
+    category: "Senior 80-89",
+    format: "wav",
+    filePath: "Ta_Keo.wav",
+    sampleUrl: "/assets/samples/Ta_Keo.wav",
+    refText:
+      "នៅក្នុងវ័យប៉ែតសិបប្រាំពីរឆ្នាំ តាតែងតែប្រៀនប្រដៅកូនចៅឱ្យចេះសាមគ្គីគ្នា រក្សាសីលធម៌ និងគោរពដឹងគុណមាតាបិតា។",
+    recommendedPreset: "storyteller",
+    khmerRole: "លោកតាអាយុ ៨៧ ឆ្នាំ (៨០–៨៩ ឆ្នាំ) ស្អកទន់ភ្លន់",
+    conversationalPersona:
+      "Weathered, deeply soulful 87-year-old Cambodian elder grandfather voice—raspy aged vocal texture, gentle elderly vibrato, deliberate thoughtful pauses, heavy emotional sighs, and audible old-age breathing",
+    conversationalSample:
+      "ហ៊ឹម... <breath> កូនចៅកុំឈ្លោះទាស់ទែងគ្នាអីណា៎... <breath> ពេលតានៅមានជីវិត តាចង់ឃើញតែគ្រួសារយើងស្រឡាញ់គ្នាប៉ុណ្ណឹងឯង។",
+    prebuiltVoice: "Charon",
+    ageGroup: "senior",
+    ageYears: 87,
+    ageLabel: "លោកតា ៨០–៨៩ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30107",
+    name: "Yeay Phuong (លោកយាយទួត ភួង)",
+    language: "Khmer",
+    gender: "female",
+    category: "Senior 90-100",
+    format: "wav",
+    filePath: "Yeay_Phuong.wav",
+    sampleUrl: "/assets/samples/Yeay_Phuong.wav",
+    refText:
+      "យាយទួតអាយុកៅសិបប្រាំឆ្នាំហើយ ទោះដង្ហើមរាងខ្លីបន្តិចក្តី ក៏នៅចង់ផ្តល់ពរជ័យដល់កូនចៅទាំងអស់គ្នាជានិច្ច។",
+    recommendedPreset: "storyteller",
+    khmerRole: "លោកយាយទួតអាយុ ៩៥ ឆ្នាំ (៩០–១០០ ឆ្នាំ)",
+    conversationalPersona:
+      "Very elderly, frail, ancient 95-year-old Cambodian centenarian-era great-great-grandmother voice—very soft, airy, quivering aged timbre, slow delicate pacing with frequent gentle breath catches, and serene ancestral tenderness",
+    conversationalSample:
+      "ចៅទួតយាយអើយ... <breath> មកជិតយាយបន្តិចមក... <breath> យាយជូនពរឱ្យចៅសុខសប្បាយ <breath> អាយុយឺនយូរណា៎កូន...",
+    prebuiltVoice: "Kore",
+    ageGroup: "senior",
+    ageYears: 95,
+    ageLabel: "លោកយាយទួត ៩០–១០០ ឆ្នាំ",
+    origin: "senior_design",
+  },
+  {
+    id: "30108",
+    name: "Ta Prum (លោកតាទួត ព្រំ)",
+    language: "Khmer",
+    gender: "male",
+    category: "Senior 90-100",
+    format: "wav",
+    filePath: "Ta_Prum.wav",
+    sampleUrl: "/assets/samples/Ta_Prum.wav",
+    refText:
+      "ជិតមួយសតវត្សរ៍មកហើយ ដែលតាបានឃើញទឹកដីខ្មែរឆ្លងកាត់សម័យកាលជាច្រើន សូមកូនចៅថែរក្សាប្រពៃណីជាតិយើងឱ្យគង់វង្ស។",
+    recommendedPreset: "storyteller",
+    khmerRole: "លោកតាទួតអាយុ ៩៨ ឆ្នាំ (៩០–១០០ ឆ្នាំ)",
+    conversationalPersona:
+      "Ancient, frail, deeply venerable 98-year-old Cambodian centenarian-era grandfather voice—breathy, weathered, gently trembling aged timbre, very slow deliberate ancestral cadence, audible pauses to catch breath, and peaceful wisdom",
+    conversationalSample:
+      "បាទ... <breath> កូនចៅទាំងអស់... <breath> តាអាយុកៅសិបប្រាំបីឆ្នាំហើយ... <breath> ស្តាប់ពាក្យតាទុកក្នុងចិត្តណា៎...",
+    prebuiltVoice: "Charon",
+    ageGroup: "senior",
+    ageYears: 98,
+    ageLabel: "លោកតាទួត ៩០–១០០ ឆ្នាំ",
+    origin: "senior_design",
   },
 ];
 

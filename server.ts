@@ -1,109 +1,145 @@
 import express from "express";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 
 dotenv.config();
 
+const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === "production";
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+const VOXCPM_PRIMARY_URL =
+  process.env.VOXCPM_BASE_URL?.replace(/\/+$/, "") ||
+  "https://openbmb-voxcpm-demo.hf.space";
+const VOXCPM_FALLBACK_URL = "https://hugging-apps-tcg-voxcpm2.hf.space";
 
-const ttsAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: "v1beta",
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+interface ManifestVoice {
+  id: string;
+  name: string;
+  language?: string;
+  gender?: string;
+  filePath?: string;
+  refText?: string;
+}
 
-const VALID_PREBUILT_VOICES = new Set(["Kore", "Zephyr", "Puck", "Charon", "Fenrir"]);
+interface GradioFileData {
+  path: string;
+  meta: { _type: "gradio.FileData" };
+}
+
+const uploadedRefCache = new Map<string, GradioFileData>();
 
 const EMOTION_DIRECTIONS: Record<string, string> = {
   natural:
-    "Speak in a relaxed, genuine everyday conversational tone with warm human presence, natural Khmer pitch melody, and soft audible breaths between phrases",
+    "Speak in a relaxed, genuine everyday conversational Cambodian tone with warm human presence and soft audible breaths between phrases",
   happy_laugh:
-    "Speak with genuine joy, a bright audible smile in the voice, cheerful upbeat warmth, and natural light chuckles or laughter woven effortlessly into the speech",
+    "Speak with genuine joy, bright audible smile, cheerful upbeat warmth, and natural light laughter",
   sad_tearful:
-    "Speak with genuine deep sadness and heartache, low tender trembling tone, heavy audible sighs, slow fragile pauses, and quiet emotional vulnerability",
+    "Speak with deep sadness and heartache, low tender trembling tone, heavy audible sighs, and slow fragile pauses",
   crying_sobbing:
-    "Speak with a breaking, tear-filled voice as if actively crying or fighting back sobs—quivering pitch, wet choked-up breath catches, trembling pauses, and raw heartfelt grief",
+    "Speak with a breaking, tear-filled voice as if actively crying with quivering pitch, choked breath catches, and heartfelt grief",
   angry_intense:
-    "Speak with sharp, intense genuine anger and frustration—tense forceful delivery, sharp audible exhales, urgent firm emphasis, and heightened emotional edge",
+    "Speak with sharp, intense genuine anger and frustration, forceful delivery, sharp audible exhales, and urgent emphasis",
   surprised_gasp:
-    "Speak with sudden genuine astonishment—quick audible gasp, lifted expressive pitch, spontaneous breathless reaction, and lively disbelief",
+    "Speak with sudden genuine astonishment, quick audible gasp, lifted expressive pitch, and spontaneous breathless reaction",
   whisper_secret:
-    "Speak in a close-mic, airy, breathy whisper as if sharing a secret right beside the listener—soft delicate consonants, gentle audible breathiness, and hushed intimacy",
+    "Speak in a close-mic, airy, breathy whisper with delicate consonants, gentle audible breathiness, and hushed intimacy",
   empathetic_comfort:
-    "Speak with deep tenderness, gentle compassion, and soothing reassurance as if comforting a close friend in distress—soft warm breaths and heartfelt caring cadence",
+    "Speak with deep tenderness, gentle compassion, and soothing reassurance with soft warm breaths",
 };
 
 const BREATH_DIRECTIONS: Record<string, string> = {
-  subtle:
-    "Include light, subtle natural breathing between sentences so speech sounds organic.",
+  subtle: "Include light subtle natural breathing between clauses",
   natural:
-    "Include realistic, clearly audible human breathing—soft inhales before phrases, natural breath transitions, and micro-pauses just like a real person talking.",
+    "Include realistic audible human breathing, soft inhales before phrases, and lifelike conversational micro-pauses",
   expressive:
-    "Make human breath sounds vivid and emotionally expressive—audible inhales, sighs, breath catches, vocal airiness, and realistic throat/breath texture like intimate live conversation.",
+    "Make human breath sounds vivid and emotionally expressive with audible inhales, sighs, and airy vocal texture",
 };
 
-function normalizeVocalTagsForGeminiTts(input: string): string {
-  // Gemini 3.8 TTS supports <breath>, <laugh>, <gasp>; map <sigh>/<sob>/<cry> to <breath> so tags never get read aloud literally
+function sanitizeTextForVoxCpm(input: string): string {
+  // Translate XML vocal cue tags into natural prosody pauses so literal English words inside <...> are never spoken aloud
   return input
-    .replace(/<(?:sigh|sob|cry)>/gi, "<breath>")
+    .replace(/<(?:breath|sigh|cry|sob)>/gi, " ... ")
+    .replace(/<(?:laugh|gasp)>/gi, ", ")
+    .replace(/\|[^|]+\|/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
 
-function pickPrebuiltVoice(
-  gender?: string,
-  preset?: string,
-  preferred?: string
-): string {
-  if (preferred && VALID_PREBUILT_VOICES.has(preferred)) {
-    return preferred;
+function buildAgeVoiceDirection(
+  ageGroup?: string,
+  ageYears?: number,
+  gender?: string
+): string | null {
+  const isFemale = gender === "female";
+  if (
+    typeof ageYears === "number" &&
+    Number.isFinite(ageYears) &&
+    ageYears >= 5 &&
+    ageYears <= 18
+  ) {
+    if (ageYears <= 7) {
+      return `Young ${ageYears}-year-old Cambodian ${isFemale ? "little girl" : "little boy"} voice, high light pediatric pitch, innocent playful tone`;
+    }
+    if (ageYears <= 12) {
+      return `${ageYears}-year-old Cambodian ${isFemale ? "pre-teen girl" : "pre-teen boy"} voice, bright clear youthful treble pitch, lively schoolkid intonation`;
+    }
+    return `${ageYears}-year-old Cambodian ${isFemale ? "teenage girl" : "teenage boy"} voice, fresh vibrant adolescent timbre and natural teenage cadence`;
   }
-  if (gender === "male") {
-    if (preset === "short_reel") return "Puck";
-    if (preset === "news_anchor") return "Fenrir";
-    return "Charon";
+  if (
+    typeof ageYears === "number" &&
+    Number.isFinite(ageYears) &&
+    ageYears >= 60 &&
+    ageYears <= 100
+  ) {
+    if (ageYears <= 69) {
+      return `Warm mature ${ageYears}-year-old Cambodian senior ${isFemale ? "auntie" : "uncle"} voice, seasoned depth and calm breaths`;
+    }
+    if (ageYears <= 79) {
+      return `Authentic ${ageYears}-year-old Cambodian ${isFemale ? "grandmother" : "grandfather"} voice, gentle aged vocal grain, unhurried storytelling rhythm`;
+    }
+    if (ageYears <= 89) {
+      return `Very elderly ${ageYears}-year-old Cambodian ${isFemale ? "great-grandmother" : "great-grandfather"} voice, gentle age tremor, weathered tone, slower deliberate phrasing`;
+    }
+    return `Centenarian ${ageYears}-year-old Cambodian ${isFemale ? "great-great-grandmother" : "great-great-grandfather"} voice, very soft airy quivering aged timbre, slow gentle pacing with frequent audible breaths`;
   }
-  if (preset === "storyteller" || preset === "short_reel") return "Zephyr";
-  return "Kore";
+  if (ageGroup === "child") {
+    return "High bright Cambodian child voice ages 5-12, innocent playful tone";
+  }
+  if (ageGroup === "teen") {
+    return "Fresh vibrant Cambodian teenager voice ages 13-18, natural youth timbre";
+  }
+  if (ageGroup === "senior") {
+    return "Authentic elderly Cambodian grandparent voice ages 60-100, gentle aged grain and unhurried cadence";
+  }
+  return null;
 }
 
-function pickContrastingVoice(primaryVoice: string, gender?: string): string {
-  if (gender === "male") {
-    const males = ["Charon", "Puck", "Fenrir"];
-    return males.find((v) => v !== primaryVoice) ?? "Puck";
-  }
-  const females = ["Zephyr", "Kore"];
-  return females.find((v) => v !== primaryVoice) ?? (primaryVoice === "Zephyr" ? "Kore" : "Zephyr");
-}
-
-function buildConversationalStyle(params: {
+function buildVoxCpmControlInstruction(params: {
   style?: string;
   persona?: string;
   conversationalMode?: boolean;
   mood?: string;
   emotion?: string;
   breathLevel?: string;
+  ageGroup?: string;
+  ageYears?: number;
+  gender?: string;
 }): string {
   const parts: string[] = [];
+  const ageDir = buildAgeVoiceDirection(
+    params.ageGroup,
+    params.ageYears,
+    params.gender
+  );
+  if (ageDir) parts.push(ageDir);
   if (params.emotion && EMOTION_DIRECTIONS[params.emotion]) {
     parts.push(EMOTION_DIRECTIONS[params.emotion]);
   }
@@ -112,76 +148,524 @@ function buildConversationalStyle(params: {
   } else if (params.conversationalMode !== false) {
     parts.push(BREATH_DIRECTIONS.natural);
   }
-  if (params.persona && params.persona.trim()) {
-    parts.push(params.persona.trim());
-  }
-  if (params.style && params.style.trim()) {
-    parts.push(params.style.trim());
-  }
-  if (params.mood && params.mood.trim()) {
-    parts.push(params.mood.trim());
-  }
+  if (params.persona?.trim()) parts.push(params.persona.trim());
+  if (params.style?.trim()) parts.push(params.style.trim());
+  if (params.mood?.trim()) parts.push(params.mood.trim());
   if (params.conversationalMode !== false) {
     parts.push(
-      "Speak authentic Cambodian Khmer with lifelike human intonation (ទឹកដម), natural emotional dynamics, and real conversational cadence—never robotic or monotone."
+      "Authentic spoken Cambodian Khmer with lifelike human intonation and natural cadence"
     );
   }
-  return parts.join(". ").slice(0, 900);
+  return parts.join(", ").slice(0, 650);
 }
 
-function extractApiError(lastError: unknown): { message: string; statusCode: number } {
-  let friendlyMessage = "Failed to synthesize Khmer audio.";
-  let statusCode = 502;
-  if (lastError instanceof Error) {
-    friendlyMessage = lastError.message;
-    try {
-      const parsed = JSON.parse(lastError.message);
-      if (parsed?.error?.message) {
-        friendlyMessage = parsed.error.message;
-      }
-      if (parsed?.error?.code === 503 || parsed?.error?.code === 429) {
-        statusCode = 503;
-      }
-    } catch {
-      if (
-        lastError.message.includes("503") ||
-        lastError.message.includes("UNAVAILABLE")
-      ) {
-        statusCode = 503;
+function computeCfgValue(preset?: string, emotion?: string): number {
+  const baseByPreset: Record<string, number> = {
+    news_anchor: 2.0,
+    storyteller: 1.85,
+    short_reel: 1.95,
+    teacher: 1.9,
+  };
+  const deltaByEmotion: Record<string, number> = {
+    natural: 0,
+    happy_laugh: 0.1,
+    sad_tearful: -0.1,
+    crying_sobbing: -0.15,
+    angry_intense: 0.2,
+    surprised_gasp: 0.15,
+    whisper_secret: -0.2,
+    empathetic_comfort: -0.05,
+  };
+  const base = baseByPreset[preset ?? ""] ?? 1.9;
+  const delta = deltaByEmotion[emotion ?? ""] ?? 0;
+  return Math.min(3.5, Math.max(1.2, Number((base + delta).toFixed(2))));
+}
+
+function loadApsaraManifestVoices(assetsDir: string): ManifestVoice[] {
+  try {
+    const manifestPath = path.join(assetsDir, "voices-manifest_0c1e0dff.json");
+    const data = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+    return Array.isArray(data?.voices) ? data.voices : [];
+  } catch {
+    return [];
+  }
+}
+
+function resolveVoiceReferenceOnDisk(params: {
+  assetsDir: string;
+  samplesDir: string;
+  voiceName?: string;
+  filePath?: string;
+  refText?: string;
+}): { absPath?: string; refText?: string } {
+  const manifestVoices = loadApsaraManifestVoices(params.assetsDir);
+  const byName = params.voiceName
+    ? manifestVoices.find(
+        (v) => v.name.toLowerCase() === params.voiceName!.trim().toLowerCase()
+      )
+    : undefined;
+
+  const candidateNames = [
+    params.filePath ? path.basename(params.filePath) : "",
+    byName?.filePath ? path.basename(byName.filePath) : "",
+  ].filter(Boolean);
+
+  for (const fname of candidateNames) {
+    const sampleCandidate = path.join(params.samplesDir, fname);
+    if (fs.existsSync(sampleCandidate) && fs.statSync(sampleCandidate).size > 44) {
+      return {
+        absPath: sampleCandidate,
+        refText: params.refText || byName?.refText,
+      };
+    }
+    const assetCandidate = path.join(params.assetsDir, fname);
+    if (fs.existsSync(assetCandidate) && fs.statSync(assetCandidate).size > 44) {
+      return {
+        absPath: assetCandidate,
+        refText: params.refText || byName?.refText,
+      };
+    }
+    // Check hashed asset filenames like Sota_ecba1938.wav or Maly_bc7fab0a.mp3
+    const base = path.parse(fname).name.toLowerCase();
+    const ext = path.parse(fname).ext.toLowerCase();
+    if (fs.existsSync(params.assetsDir)) {
+      const files = fs.readdirSync(params.assetsDir);
+      const matched = files.find((f) => {
+        const lower = f.toLowerCase();
+        return (
+          lower.startsWith(`${base}_`) &&
+          (lower.endsWith(".wav") || lower.endsWith(".mp3")) &&
+          (!ext || lower.endsWith(ext))
+        );
+      });
+      if (matched) {
+        return {
+          absPath: path.join(params.assetsDir, matched),
+          refText: params.refText || byName?.refText,
+        };
       }
     }
   }
-  return { message: friendlyMessage, statusCode };
+
+  return { refText: params.refText || byName?.refText };
 }
 
-function isTransientError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    msg.includes("503") ||
-    msg.includes("UNAVAILABLE") ||
-    msg.includes("429") ||
-    msg.includes("RESOURCE_EXHAUSTED") ||
-    msg.includes("high demand")
+async function uploadAudioToGradioSpace(
+  spaceUrl: string,
+  absFilePath: string
+): Promise<GradioFileData> {
+  const cacheKey = `${spaceUrl}::${absFilePath}`;
+  const cached = uploadedRefCache.get(cacheKey);
+  if (cached) return cached;
+
+  const bytes = fs.readFileSync(absFilePath);
+  const ext = path.extname(absFilePath).toLowerCase();
+  const mime = ext === ".mp3" ? "audio/mpeg" : "audio/wav";
+  const form = new FormData();
+  form.append(
+    "files",
+    new Blob([bytes], { type: mime }),
+    path.basename(absFilePath)
   );
+
+  const upRes = await fetch(`${spaceUrl}/gradio_api/upload`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(25000),
+  });
+  if (!upRes.ok) {
+    throw new Error(
+      `Failed uploading reference voice to VoxCPM2 (${upRes.status})`
+    );
+  }
+  const uploaded = (await upRes.json()) as string[];
+  if (!Array.isArray(uploaded) || !uploaded[0]) {
+    throw new Error("VoxCPM2 upload returned an empty file reference.");
+  }
+  const fileData: GradioFileData = {
+    path: uploaded[0],
+    meta: { _type: "gradio.FileData" },
+  };
+  uploadedRefCache.set(cacheKey, fileData);
+  return fileData;
+}
+
+function parseGradioSseResult(sseText: string): { url?: string; path?: string } {
+  const lines = sseText.split(/\r?\n/);
+  let currentEvent = "";
+  for (const line of lines) {
+    if (line.startsWith("event:")) {
+      currentEvent = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      const payload = line.slice(5).trim();
+      if (currentEvent === "error") {
+        throw new Error(`VoxCPM2 synthesis error: ${payload}`);
+      }
+      if (currentEvent === "complete") {
+        const parsed = JSON.parse(payload);
+        const first = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (first && (first.url || first.path)) {
+          return { url: first.url, path: first.path };
+        }
+      }
+    }
+  }
+  throw new Error("VoxCPM2 stream ended without an audio output.");
+}
+
+async function convertAudioBufferTo48kWav(inputBuffer: Buffer, extHint: string): Promise<Buffer> {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "apsaravox-"));
+  const inPath = path.join(tmpDir, `in${extHint}`);
+  const outPath = path.join(tmpDir, "out.wav");
+  try {
+    fs.writeFileSync(inPath, inputBuffer);
+    await execFileAsync(
+      "ffmpeg",
+      ["-y", "-i", inPath, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", outPath],
+      { timeout: 25000 }
+    );
+    return fs.readFileSync(outPath);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function stitchWavsWithPause(wavBuffers: Buffer[], pauseMs = 150): Promise<Buffer> {
+  if (wavBuffers.length === 1) return wavBuffers[0];
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "apsaravox-dlg-"));
+  try {
+    const gapPath = path.join(tmpDir, "gap.wav");
+    await execFileAsync(
+      "ffmpeg",
+      [
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=mono",
+        "-t",
+        (pauseMs / 1000).toFixed(3),
+        "-c:a",
+        "pcm_s16le",
+        gapPath,
+      ],
+      { timeout: 15000 }
+    );
+
+    const listLines: string[] = [];
+    wavBuffers.forEach((buf, idx) => {
+      const p = path.join(tmpDir, `turn_${idx}.wav`);
+      fs.writeFileSync(p, buf);
+      listLines.push(`file '${p.replace(/'/g, "'\\''")}'`);
+      if (idx < wavBuffers.length - 1) {
+        listLines.push(`file '${gapPath.replace(/'/g, "'\\''")}'`);
+      }
+    });
+
+    const listPath = path.join(tmpDir, "concat.txt");
+    const mergedPath = path.join(tmpDir, "merged.wav");
+    fs.writeFileSync(listPath, listLines.join("\n"), "utf-8");
+
+    await execFileAsync(
+      "ffmpeg",
+      ["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", mergedPath],
+      { timeout: 25000 }
+    );
+    return fs.readFileSync(mergedPath);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function callVoxCpm2Primary(params: {
+  text: string;
+  controlInstruction: string;
+  refAbsPath?: string;
+  refText?: string;
+  cfgValue: number;
+}): Promise<Buffer> {
+  let fileData: GradioFileData | null = null;
+  if (params.refAbsPath) {
+    fileData = await uploadAudioToGradioSpace(VOXCPM_PRIMARY_URL, params.refAbsPath);
+  }
+
+  const usePromptText = Boolean(fileData && params.refText && params.refText.trim());
+  const promptText = usePromptText ? params.refText!.trim() : "";
+
+  const runPredict = async (refObj: GradioFileData | null) => {
+    const callRes = await fetch(`${VOXCPM_PRIMARY_URL}/gradio_api/call/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        data: [
+          params.text,
+          params.controlInstruction,
+          refObj,
+          Boolean(refObj && promptText),
+          promptText,
+          params.cfgValue,
+          false,
+          false,
+        ],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!callRes.ok) {
+      throw new Error(`VoxCPM2 primary request failed (${callRes.status})`);
+    }
+    const { event_id } = (await callRes.json()) as { event_id?: string };
+    if (!event_id) {
+      throw new Error("VoxCPM2 primary did not return an event_id.");
+    }
+    const sseRes = await fetch(
+      `${VOXCPM_PRIMARY_URL}/gradio_api/call/generate/${event_id}`,
+      { signal: AbortSignal.timeout(75000) }
+    );
+    if (!sseRes.ok) {
+      throw new Error(`VoxCPM2 stream failed (${sseRes.status})`);
+    }
+    const sseText = await sseRes.text();
+    return parseGradioSseResult(sseText);
+  };
+
+  let result: { url?: string; path?: string };
+  try {
+    result = await runPredict(fileData);
+  } catch (err) {
+    // If cached uploaded path expired on remote Gradio instance, invalidate and retry once
+    if (fileData && params.refAbsPath) {
+      uploadedRefCache.delete(`${VOXCPM_PRIMARY_URL}::${params.refAbsPath}`);
+      fileData = await uploadAudioToGradioSpace(VOXCPM_PRIMARY_URL, params.refAbsPath);
+      result = await runPredict(fileData);
+    } else {
+      throw err;
+    }
+  }
+
+  const audioUrl =
+    result.url ||
+    (result.path ? `${VOXCPM_PRIMARY_URL}/gradio_api/file=${result.path}` : "");
+  if (!audioUrl) {
+    throw new Error("VoxCPM2 returned no downloadable audio URL.");
+  }
+
+  const audioRes = await fetch(audioUrl, { signal: AbortSignal.timeout(30000) });
+  if (!audioRes.ok) {
+    throw new Error(`Failed downloading VoxCPM2 audio (${audioRes.status})`);
+  }
+  const rawBuf = Buffer.from(await audioRes.arrayBuffer());
+  if (rawBuf.length <= 44) {
+    throw new Error("VoxCPM2 returned an empty audio file.");
+  }
+  const extHint = audioUrl.toLowerCase().includes(".mp3") ? ".mp3" : ".wav";
+  return convertAudioBufferTo48kWav(rawBuf, extHint);
+}
+
+async function callVoxCpm2Fallback(params: {
+  text: string;
+  controlInstruction: string;
+  cfgValue: number;
+}): Promise<Buffer> {
+  const prompt = params.controlInstruction
+    ? `(${params.controlInstruction}) ${params.text}`
+    : params.text;
+
+  const callRes = await fetch(`${VOXCPM_FALLBACK_URL}/gradio_api/call/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      data: [prompt, 0, params.cfgValue, 12, 700],
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!callRes.ok) {
+    throw new Error(`VoxCPM2 fallback request failed (${callRes.status})`);
+  }
+  const { event_id } = (await callRes.json()) as { event_id?: string };
+  if (!event_id) {
+    throw new Error("VoxCPM2 fallback did not return an event_id.");
+  }
+  const sseRes = await fetch(
+    `${VOXCPM_FALLBACK_URL}/gradio_api/call/generate/${event_id}`,
+    { signal: AbortSignal.timeout(75000) }
+  );
+  if (!sseRes.ok) {
+    throw new Error(`VoxCPM2 fallback stream failed (${sseRes.status})`);
+  }
+  const result = parseGradioSseResult(await sseRes.text());
+  const audioUrl =
+    result.url ||
+    (result.path ? `${VOXCPM_FALLBACK_URL}/gradio_api/file=${result.path}` : "");
+  if (!audioUrl) {
+    throw new Error("VoxCPM2 fallback returned no audio URL.");
+  }
+  const audioRes = await fetch(audioUrl, { signal: AbortSignal.timeout(30000) });
+  if (!audioRes.ok) {
+    throw new Error(`Failed downloading VoxCPM2 fallback audio (${audioRes.status})`);
+  }
+  const rawBuf = Buffer.from(await audioRes.arrayBuffer());
+  if (rawBuf.length <= 44) {
+    throw new Error("VoxCPM2 fallback returned an empty audio file.");
+  }
+  const extHint = audioUrl.toLowerCase().includes(".mp3") ? ".mp3" : ".wav";
+  return convertAudioBufferTo48kWav(rawBuf, extHint);
+}
+
+async function synthesizeWithApsaraVoxCpm2(params: {
+  assetsDir: string;
+  samplesDir: string;
+  text: string;
+  voiceName?: string;
+  filePath?: string;
+  refText?: string;
+  gender?: string;
+  preset?: string;
+  style?: string;
+  persona?: string;
+  mood?: string;
+  emotion?: string;
+  breathLevel?: string;
+  ageGroup?: string;
+  ageYears?: number;
+  conversationalMode?: boolean;
+}): Promise<Buffer> {
+  const cleanText = sanitizeTextForVoxCpm(params.text);
+  if (!cleanText) {
+    throw new Error("Text is empty after sanitization.");
+  }
+  const controlInstruction = buildVoxCpmControlInstruction({
+    style: params.style,
+    persona: params.persona,
+    conversationalMode: params.conversationalMode,
+    mood: params.mood,
+    emotion: params.emotion,
+    breathLevel: params.breathLevel,
+    ageGroup: params.ageGroup,
+    ageYears: params.ageYears,
+    gender: params.gender,
+  });
+  const cfgValue = computeCfgValue(params.preset, params.emotion);
+  const ref = resolveVoiceReferenceOnDisk({
+    assetsDir: params.assetsDir,
+    samplesDir: params.samplesDir,
+    voiceName: params.voiceName,
+    filePath: params.filePath,
+    refText: params.refText,
+  });
+
+  try {
+    return await callVoxCpm2Primary({
+      text: cleanText,
+      controlInstruction,
+      refAbsPath: ref.absPath,
+      refText: ref.refText,
+      cfgValue,
+    });
+  } catch (primaryErr) {
+    try {
+      return await callVoxCpm2Fallback({
+        text: cleanText,
+        controlInstruction,
+        cfgValue,
+      });
+    } catch (fallbackErr) {
+      const pMsg =
+        primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      const fMsg =
+        fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      throw new Error(
+        `VoxCPM2 synthesis failed (Primary: ${pMsg}; Fallback: ${fMsg})`
+      );
+    }
+  }
+}
+
+function localConversationalizeSingle(text: string, emotion: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  const prefixMap: Record<string, string> = {
+    happy_laugh: "អូហូ! <laugh> <breath> ",
+    sad_tearful: "ហ៊ឹម... <breath> ",
+    crying_sobbing: "ហ្អឺ... <breath> ",
+    angry_intense: "បានហើយ! <breath> ",
+    surprised_gasp: "អ្ហា៎! <gasp> <breath> ",
+    whisper_secret: "ស៊ូ... <breath> ",
+    empathetic_comfort: "កុំបារម្ភអីណា៎... <breath> ",
+    natural: "ចាស <breath> ",
+  };
+  const suffixMap: Record<string, string> = {
+    happy_laugh: " ណា៎! <laugh>",
+    sad_tearful: "...",
+    crying_sobbing: "...",
+    angry_intense: "!",
+    surprised_gasp: "?!",
+    whisper_secret: " ណា៎...",
+    empathetic_comfort: " ណា៎។",
+    natural: " ណា៎។",
+  };
+  let out = trimmed;
+  if (!/^<(?:laugh|gasp|breath)>|^អូ|^ហ៊ឹម|^ចាស|^បាទ|^ស៊ូ/i.test(out)) {
+    out = `${prefixMap[emotion] ?? "ចាស <breath> "}${out}`;
+  }
+  out = out.replace(/([។?!])\s+/g, "$1 <breath> ");
+  if (!/[។?!.]$/.test(out)) {
+    out = `${out}${suffixMap[emotion] ?? "។"}`;
+  }
+  return out;
+}
+
+function localConversationalizeDialogue(
+  topic: string,
+  speakerAName: string,
+  speakerBName: string,
+  emotion: string
+) {
+  const cleanTopic = topic.trim() || "រឿងប្រចាំថ្ងៃ";
+  return [
+    {
+      speakerKey: "A" as const,
+      emotion,
+      text: `អេ ${speakerBName}! <breath> តោះនិយាយគ្នាបន្តិចអំពី «${cleanTopic}» បានទេ?`,
+    },
+    {
+      speakerKey: "B" as const,
+      emotion: emotion === "crying_sobbing" || emotion === "sad_tearful" ? "empathetic_comfort" : "natural",
+      text: `បានតើ ${speakerAName}! <breath> ខ្ញុំកំពុងស្តាប់យ៉ាងយកចិត្តទុកដាក់ តើមានរឿងអ្វីខ្លះដែរ?`,
+    },
+    {
+      speakerKey: "A" as const,
+      emotion,
+      text: `ចាស... <breath> គឺរឿង ${cleanTopic} នេះពិតជាសំខាន់សម្រាប់ពួកយើងណាស់ ហើយខ្ញុំចង់ដោះស្រាយឱ្យល្អបំផុត។`,
+    },
+    {
+      speakerKey: "B" as const,
+      emotion: "happy_laugh",
+      text: `ហ្នឹងហើយ! <laugh> <breath> កុំបារម្ភអី យើងជួយគ្នាធ្វើឱ្យសម្រេចទាំងអស់គ្នាណា៎!`,
+    },
+  ];
 }
 
 async function createApp() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
+  const assetsDir = path.resolve(__dirname, "public", "assets", "aistudio");
+  const samplesDir = path.resolve(__dirname, "public", "assets", "samples");
+  fs.mkdirSync(samplesDir, { recursive: true });
+  app.use("/assets/samples", express.static(samplesDir));
+
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
-      mode: "local-zero-api-key",
-      ttsPreviewReady: Boolean(
-        process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY"
-      ),
+      mode: "apsaravox-voxcpm2-auto",
+      engine: "ApsaraVox Studio + VoxCPM2 (48 kHz)",
+      geminiConnected: false,
+      ttsPreviewReady: true,
     });
   });
 
   app.get("/api/catalog", (_req, res) => {
     try {
-      const assetsDir = path.resolve(__dirname, "public", "assets", "aistudio");
       const voicesManifest = JSON.parse(
         fs.readFileSync(path.join(assetsDir, "voices-manifest_0c1e0dff.json"), "utf-8")
       );
@@ -192,10 +676,24 @@ async function createApp() {
         fs.readFileSync(path.join(assetsDir, "sample_storyboard_e156eaf0.json"), "utf-8")
       );
 
+      const generatedSamples: Record<string, string> = {};
+      if (fs.existsSync(samplesDir)) {
+        for (const fname of fs.readdirSync(samplesDir)) {
+          if (/\.(wav|mp3)$/i.test(fname)) {
+            const fullPath = path.join(samplesDir, fname);
+            const stat = fs.statSync(fullPath);
+            if (stat.isFile() && stat.size > 44) {
+              generatedSamples[fname] = `/assets/samples/${fname}`;
+            }
+          }
+        }
+      }
+
       res.json({
         voicesManifest,
         voicePresets,
         sampleStoryboard,
+        generatedSamples,
       });
     } catch (error) {
       res.status(500).json({
@@ -204,25 +702,94 @@ async function createApp() {
     }
   });
 
-  app.post("/api/tts/listen", async (req, res) => {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
-      res.status(503).json({
-        error: "Server speech preview key is not available in this environment.",
-      });
+  app.post("/api/tts/sample", async (req, res) => {
+    const {
+      id,
+      name,
+      filePath,
+      text,
+      gender,
+      preset,
+      persona,
+      ageGroup,
+      ageYears,
+      force = false,
+    } = req.body ?? {};
+
+    const rawFileName =
+      typeof filePath === "string" && filePath.trim()
+        ? path.basename(filePath.trim())
+        : `${String(id || Date.now()).replace(/[^a-zA-Z0-9_-]/g, "")}.wav`;
+    const safeName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const destPath = path.join(samplesDir, safeName);
+
+    if (!force && fs.existsSync(destPath)) {
+      const stat = fs.statSync(destPath);
+      if (stat.size > 44) {
+        res.json({
+          sampleUrl: `/assets/samples/${safeName}`,
+          cached: true,
+          sizeBytes: stat.size,
+          engine: "apsaravox-voxcpm2",
+        });
+        return;
+      }
+    }
+
+    if (typeof text !== "string" || !text.trim()) {
+      res.status(400).json({ error: "Reference text is required to generate sample." });
       return;
     }
 
+    try {
+      const wavBuffer = await synthesizeWithApsaraVoxCpm2({
+        assetsDir,
+        samplesDir,
+        text: text.trim().slice(0, 1200),
+        voiceName: typeof name === "string" ? name : undefined,
+        filePath: safeName,
+        gender: typeof gender === "string" ? gender : undefined,
+        preset: typeof preset === "string" ? preset : undefined,
+        persona: typeof persona === "string" ? persona : undefined,
+        emotion: "natural",
+        breathLevel: "natural",
+        ageGroup: typeof ageGroup === "string" ? ageGroup : undefined,
+        ageYears: typeof ageYears === "number" ? ageYears : undefined,
+        conversationalMode: true,
+      });
+
+      fs.writeFileSync(destPath, wavBuffer);
+      res.json({
+        sampleUrl: `/assets/samples/${safeName}?t=${Date.now()}`,
+        cached: false,
+        sizeBytes: wavBuffer.length,
+        engine: "apsaravox-voxcpm2",
+      });
+    } catch (error) {
+      res.status(502).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to synthesize VoxCPM2 voice sample.",
+      });
+    }
+  });
+
+  app.post("/api/tts/listen", async (req, res) => {
     const {
       text,
+      voiceName,
+      filePath,
+      refText,
       gender,
       preset,
       style,
       persona,
-      prebuiltVoice,
       conversationalMode = true,
       emotion = "natural",
       breathLevel = "natural",
+      ageGroup,
+      ageYears,
     } = req.body ?? {};
 
     if (typeof text !== "string" || !text.trim()) {
@@ -230,238 +797,96 @@ async function createApp() {
       return;
     }
 
-    const trimmedText = normalizeVocalTagsForGeminiTts(text.trim().slice(0, 1800));
-    const voiceName = pickPrebuiltVoice(
-      typeof gender === "string" ? gender : undefined,
-      typeof preset === "string" ? preset : undefined,
-      typeof prebuiltVoice === "string" ? prebuiltVoice : undefined
-    );
-    const cleanStyle = buildConversationalStyle({
-      style: typeof style === "string" ? style : undefined,
-      persona: typeof persona === "string" ? persona : undefined,
-      conversationalMode: Boolean(conversationalMode),
-      emotion: typeof emotion === "string" ? emotion : "natural",
-      breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
-    });
+    try {
+      const wavBuffer = await synthesizeWithApsaraVoxCpm2({
+        assetsDir,
+        samplesDir,
+        text: text.trim().slice(0, 1800),
+        voiceName: typeof voiceName === "string" ? voiceName : undefined,
+        filePath: typeof filePath === "string" ? filePath : undefined,
+        refText: typeof refText === "string" ? refText : undefined,
+        gender: typeof gender === "string" ? gender : undefined,
+        preset: typeof preset === "string" ? preset : undefined,
+        style: typeof style === "string" ? style : undefined,
+        persona: typeof persona === "string" ? persona : undefined,
+        emotion: typeof emotion === "string" ? emotion : "natural",
+        breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
+        ageGroup: typeof ageGroup === "string" ? ageGroup : undefined,
+        ageYears: typeof ageYears === "number" ? ageYears : undefined,
+        conversationalMode: Boolean(conversationalMode),
+      });
 
-    const attempts: Array<{ model: string; delayMs: number }> = [
-      { model: "gemini-3.8-flash-tts", delayMs: 0 },
-      { model: "gemini-3.8-flash-tts", delayMs: 450 },
-      { model: "gemini-3.8-flash-lite-tts", delayMs: 300 },
-      { model: "gemini-3.8-flash-lite-tts", delayMs: 700 },
-    ];
-
-    let lastError: unknown = null;
-
-    for (const attempt of attempts) {
-      if (attempt.delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
-      }
-
-      try {
-        const response = await ttsAi.models.generateContent({
-          model: attempt.model,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: trimmedText,
-                  speechMetadata: {
-                    style: cleanStyle,
-                  },
-                },
-              ],
-            },
-          ],
-          config: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName },
-              },
-            },
-          },
-        });
-
-        const parts = response.candidates?.[0]?.content?.parts ?? [];
-        const audioPart = parts.find((p) => p.inlineData?.data);
-        const base64Audio = audioPart?.inlineData?.data;
-        if (!base64Audio) {
-          lastError = new Error("No audio payload returned from speech synthesizer.");
-          continue;
-        }
-
-        const wavBuffer = Buffer.from(base64Audio, "base64");
-        if (wavBuffer.length === 0) {
-          lastError = new Error("Empty WAV buffer returned from speech synthesizer.");
-          continue;
-        }
-
-        res.setHeader("Content-Type", "audio/wav");
-        res.setHeader("Cache-Control", "no-store");
-        res.send(wavBuffer);
-        return;
-      } catch (error) {
-        lastError = error;
-        if (!isTransientError(error)) {
-          break;
-        }
-      }
+      res.setHeader("Content-Type", "audio/wav");
+      res.setHeader("X-TTS-Engine", "ApsaraVox-VoxCPM2");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(wavBuffer);
+    } catch (error) {
+      res.status(502).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to synthesize Khmer audio via VoxCPM2.",
+      });
     }
-
-    const { message, statusCode } = extractApiError(lastError);
-    res.status(statusCode).json({ error: message });
   });
 
   app.post("/api/tts/dialogue", async (req, res) => {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
-      res.status(503).json({
-        error: "Server speech preview key is not available in this environment.",
-      });
-      return;
-    }
-
     const { speakerA, speakerB, turns, mood, breathLevel = "natural" } = req.body ?? {};
     if (!Array.isArray(turns) || turns.length === 0) {
       res.status(400).json({ error: "At least one dialogue turn is required." });
       return;
     }
 
-    const nameA =
-      typeof speakerA?.name === "string" && speakerA.name.trim()
-        ? speakerA.name.trim()
-        : "Sota";
-    const nameB =
-      typeof speakerB?.name === "string" && speakerB.name.trim() && speakerB.name.trim() !== nameA
-        ? speakerB.name.trim()
-        : nameA === "Sophon"
-        ? "Sota"
-        : "Sophon";
-
-    const voiceA = pickPrebuiltVoice(
-      speakerA?.gender,
-      speakerA?.preset,
-      speakerA?.prebuiltVoice
-    );
-    let voiceB = pickPrebuiltVoice(
-      speakerB?.gender,
-      speakerB?.preset,
-      speakerB?.prebuiltVoice
-    );
-    if (voiceB === voiceA) {
-      voiceB = pickContrastingVoice(voiceA, speakerB?.gender);
-    }
-
-    const parts = turns
+    const validTurns = turns
       .filter((t: { text?: unknown }) => typeof t?.text === "string" && t.text.trim())
-      .slice(0, 16)
-      .map((turn: { speakerKey?: string; text: string; emotion?: string }) => {
-        const isA = turn.speakerKey !== "B";
-        const speakerLabel = isA ? nameA : nameB;
-        const speakerObj = isA ? speakerA : speakerB;
-        const turnStyle = buildConversationalStyle({
-          persona: speakerObj?.persona,
-          style: speakerObj?.style,
-          mood: typeof mood === "string" ? mood : undefined,
-          emotion: typeof turn.emotion === "string" ? turn.emotion : "natural",
-          breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
-          conversationalMode: true,
-        });
-        return {
-          text: `${speakerLabel}: ${normalizeVocalTagsForGeminiTts(turn.text.trim().slice(0, 500))}`,
-          speechMetadata: {
-            speaker: speakerLabel,
-            style: turnStyle,
-          },
-        };
-      });
+      .slice(0, 12);
 
-    if (parts.length === 0) {
+    if (validTurns.length === 0) {
       res.status(400).json({ error: "Dialogue turns must contain non-empty text." });
       return;
     }
 
-    const attempts = [0, 450, 900];
-    let lastError: unknown = null;
-
-    for (const delayMs of attempts) {
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-
-      try {
-        const response = await ttsAi.models.generateContent({
-          model: "gemini-3.8-flash-tts",
-          contents: [
-            {
-              role: "user",
-              parts,
-            },
-          ],
-          config: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              multiSpeakerVoiceConfig: {
-                speakerVoiceConfigs: [
-                  {
-                    speaker: nameA,
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: voiceA },
-                    },
-                  },
-                  {
-                    speaker: nameB,
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: voiceB },
-                    },
-                  },
-                ],
-              },
-            },
-          },
+    try {
+      const turnBuffers: Buffer[] = [];
+      for (const turn of validTurns) {
+        const speakerObj = turn.speakerKey === "B" ? speakerB : speakerA;
+        const wavBuf = await synthesizeWithApsaraVoxCpm2({
+          assetsDir,
+          samplesDir,
+          text: String(turn.text).trim().slice(0, 500),
+          voiceName: speakerObj?.name,
+          filePath: speakerObj?.filePath,
+          refText: speakerObj?.refText,
+          gender: speakerObj?.gender,
+          preset: speakerObj?.preset,
+          style: speakerObj?.style,
+          persona: speakerObj?.persona,
+          mood: typeof mood === "string" ? mood : undefined,
+          emotion: typeof turn.emotion === "string" ? turn.emotion : "natural",
+          breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
+          ageGroup: speakerObj?.ageGroup,
+          ageYears: speakerObj?.ageYears,
+          conversationalMode: true,
         });
-
-        const respParts = response.candidates?.[0]?.content?.parts ?? [];
-        const audioPart = respParts.find((p) => p.inlineData?.data);
-        const base64Audio = audioPart?.inlineData?.data;
-        if (!base64Audio) {
-          lastError = new Error("No dialogue audio payload returned.");
-          continue;
-        }
-
-        const wavBuffer = Buffer.from(base64Audio, "base64");
-        if (wavBuffer.length === 0) {
-          lastError = new Error("Empty dialogue WAV buffer returned.");
-          continue;
-        }
-
-        res.setHeader("Content-Type", "audio/wav");
-        res.setHeader("Cache-Control", "no-store");
-        res.send(wavBuffer);
-        return;
-      } catch (error) {
-        lastError = error;
-        if (!isTransientError(error)) {
-          break;
-        }
+        turnBuffers.push(wavBuf);
       }
-    }
 
-    const { message, statusCode } = extractApiError(lastError);
-    res.status(statusCode).json({ error: message });
+      const merged = await stitchWavsWithPause(turnBuffers, 150);
+      res.setHeader("Content-Type", "audio/wav");
+      res.setHeader("X-TTS-Engine", "ApsaraVox-VoxCPM2-Dialogue");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(merged);
+    } catch (error) {
+      res.status(502).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to synthesize 2-person dialogue via VoxCPM2.",
+      });
+    }
   });
 
-  app.post("/api/khmer/conversationalize", async (req, res) => {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
-      res.status(503).json({
-        error: "Server AI key is not configured in this environment.",
-      });
-      return;
-    }
-
+  app.post("/api/khmer/conversationalize", (req, res) => {
     const {
       text,
       mode = "single",
@@ -474,63 +899,19 @@ async function createApp() {
       return;
     }
 
-    const emotionHint =
-      EMOTION_DIRECTIONS[emotion] ?? EMOTION_DIRECTIONS.natural;
-
-    try {
-      if (mode === "dialogue") {
-        const response = await ai.models.generateContent({
-          model: "gemini-4-hydrogen",
-          contents: `Convert this Khmer topic or script into a natural, deeply expressive 2-person spoken Cambodian conversation between ${speakerAName} (Speaker A) and ${speakerBName} (Speaker B). Target emotional tone: ${emotionHint}. Use authentic everyday spoken Cambodian Khmer phrasing and particles (ចាស, បាទ, ណា៎, អូ៎, ហ្នឹងហើយ, ហ៊ឹម..., អូយ!), convert numbers into Khmer words, and weave realistic breath/vocal cues (<breath>, <laugh>, <gasp>) where humans naturally breathe, laugh, gasp, or catch their breath. Return 4 to 6 natural turns and specify each turn's emotion from: natural, happy_laugh, sad_tearful, crying_sobbing, angry_intense, surprised_gasp, whisper_secret, empathetic_comfort.\n\nInput:\n${text.trim().slice(0, 1500)}`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                turns: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      speakerKey: {
-                        type: Type.STRING,
-                        description: "Either 'A' or 'B'",
-                      },
-                      emotion: {
-                        type: Type.STRING,
-                        description: "Emotion key for this turn",
-                      },
-                      text: {
-                        type: Type.STRING,
-                        description: "Natural spoken Khmer dialogue line with breath/laugh/gasp cues",
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        });
-
-        const parsed = JSON.parse((response.text ?? "{}").trim());
-        res.json({ turns: Array.isArray(parsed.turns) ? parsed.turns : [] });
-        return;
-      }
-
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: `Rewrite this Khmer text so it sounds like a real human speaking naturally with genuine emotion and audible breathing. Target emotional delivery: ${emotionHint}. Use natural spoken Cambodian phrasing and particles (ចាស/បាទ, ណា៎, អូ៎, ហ៊ឹម...) where fitting, write numbers in Khmer words, and include 1-3 realistic vocal/breath cues (<breath>, <laugh>, <gasp>, or "..." pauses) matching the emotion. Return ONLY the rewritten Khmer text.\n\nInput:\n${text.trim().slice(0, 1500)}`,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
+    if (mode === "dialogue") {
+      res.json({
+        turns: localConversationalizeDialogue(
+          text,
+          String(speakerAName),
+          String(speakerBName),
+          String(emotion)
+        ),
       });
-
-      res.json({ text: (response.text ?? text).trim() });
-    } catch (error) {
-      const { message, statusCode } = extractApiError(error);
-      res.status(statusCode).json({ error: message });
+      return;
     }
+
+    res.json({ text: localConversationalizeSingle(text, String(emotion)) });
   });
 
   if (!IS_PROD) {
@@ -549,7 +930,9 @@ async function createApp() {
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`ApsaraVox Studio running on http://0.0.0.0:${PORT}`);
+    console.log(
+      `ApsaraVox Studio (VoxCPM2 Auto-Bridge) running on http://0.0.0.0:${PORT}`
+    );
   });
 }
 

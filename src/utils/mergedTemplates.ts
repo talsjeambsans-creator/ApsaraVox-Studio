@@ -33,6 +33,9 @@ export function generateUnifiedManifestJson(
       refText: v.refText,
       recommendedPreset: v.recommendedPreset,
       khmerRole: v.khmerRole,
+      ageGroup: v.ageGroup ?? "adult",
+      ageYears: v.ageYears ?? null,
+      ageLabel: v.ageLabel ?? "មនុស្សពេញវ័យ",
       conversationalPersona: v.conversationalPersona,
       conversationalSample: v.conversationalSample,
     })),
@@ -46,6 +49,8 @@ export function generateUnifiedVoicesCsv(voices: ApsaraVoice[]): string {
     "name",
     "language",
     "gender",
+    "age_group",
+    "age_years",
     "category",
     "format",
     "filename",
@@ -60,6 +65,8 @@ export function generateUnifiedVoicesCsv(voices: ApsaraVoice[]): string {
       v.name,
       v.language,
       v.gender,
+      v.ageGroup ?? "adult",
+      v.ageYears ? String(v.ageYears) : "",
       v.category,
       v.format,
       v.filePath,
@@ -360,6 +367,7 @@ def main() -> None:
     source.add_argument("--text-file", help="Path to UTF-8 text file")
     source.add_argument("--batch-json", help="Batch JSON file (scenes or lines)")
     source.add_argument("--dialogue-json", help="2-person dialogue JSON array [{voice, preset, emotion, text}, ...] merged into one WAV")
+    source.add_argument("--generate-all-samples", action="store_true", help="Generate offline .wav samples into --reference-dir for all voices missing local files (5-18y & 60-100y)")
 
     parser.add_argument("--voice", default="Sophon", help="Apsara voice profile name (e.g. Sophon, Sota, Maly)")
     parser.add_argument("--clone-mode", default="continuation", choices=["continuation", "zeroshot", "style_only"])
@@ -388,6 +396,36 @@ def main() -> None:
     manifest = load_unified_manifest(Path(args.manifest))
     ref_dir = Path(args.reference_dir)
     vox_model = load_voxcpm_model(args.model, args.device, not args.no_optimize, args.lora_path)
+
+    if args.generate_all_samples:
+        ref_dir.mkdir(parents=True, exist_ok=True)
+        presets = manifest.get("presets", {})
+        voices = manifest.get("voices", [])
+        generated_count = 0
+        for idx, v in enumerate(voices):
+            out_file = ref_dir / v["filePath"]
+            if out_file.exists() and out_file.stat().st_size > 0:
+                continue
+            preset = presets.get(v.get("recommendedPreset", "storyteller"), {})
+            persona = v.get("conversationalPersona", "")
+            style_parts = [p for p in (BREATH_HINTS["natural"], persona, preset.get("style", "")) if p]
+            sample_text = v.get("refText") or v.get("conversationalSample") or ""
+            wav, sr = synthesize_voxcpm_text(
+                vox_model,
+                sample_text,
+                style=", ".join(style_parts) if style_parts else None,
+                cfg_value=float(preset.get("cfg_value", 1.85)),
+                inference_timesteps=int(preset.get("inference_timesteps", 15)),
+                max_chars=args.max_chars,
+                sentence_pause_ms=int(preset.get("sentence_pause_ms", 135)),
+                do_trim=not args.no_trim,
+            )
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            sf.write(str(out_file), wav, sr)
+            generated_count += 1
+            print(f"[{idx + 1}/{len(voices)}] Generated {out_file} ({wav.shape[0] / sr:.2f}s @ {sr} Hz)")
+        print(f"Offline sample generation complete: {generated_count} new file(s) written to {ref_dir}")
+        return
 
     if args.dialogue_json:
         turns = json.loads(Path(args.dialogue_json).read_text(encoding="utf-8"))
@@ -750,15 +788,15 @@ huggingface-cli download ggml-org/VoxCPM2-GGUF --local-dir .\\models\\voxcpm2-gg
 }
 
 export function generateUnifiedReadmeMd(): string {
-  return `# ApsaraVox Zero-API Emotional & Conversational Khmer TTS Kit (VoxCPM2 + 23 Apsara Voices)
+  return `# ApsaraVox Zero-API Emotional & Conversational Khmer TTS Kit (VoxCPM2 + 39 Voices: 5y–100y)
 
-កញ្ចប់បញ្ចូលគ្នាដោយ **មិនប្រើ API Key (0 API Cost ១០០%)** រវាង **VoxCPM2** (48 kHz Local TTS & FFmpeg Video Pipeline) និង **បញ្ជីសំឡេង Apsara ទាំង ២៣** ដែលអាចសម្តែងអារម្មណ៍ខ្មែរដូចមនុស្សពិតៗ៖ **សើចសប្បាយ សោកសៅ យំខ្សឹកខ្សួល ខឹង ភ្ញាក់ផ្អើល ខ្សឹប លួងលោម** និង **មានសំឡេងខ្យល់ដង្ហើមធម្មជាតិ**។
+កញ្ចប់បញ្ចូលគ្នាដោយ **មិនប្រើ API Key (0 API Cost ១០០%)** រវាង **VoxCPM2** (48 kHz Local TTS & FFmpeg Video Pipeline) និង **បញ្ជីសំឡេងសរុប ៣៩** (Apsara ២៣ + ក្មេង ៥–១៨ ឆ្នាំ ៨ + មនុស្សចាស់ ៦០–១០០ ឆ្នាំ ៨) ដែលអាចសម្តែងអារម្មណ៍ខ្មែរដូចមនុស្សពិតៗ៖ **សើចសប្បាយ សោកសៅ យំខ្សឹកខ្សួល ខឹង ភ្ញាក់ផ្អើល ខ្សឹប លួងលោម** និង **មានសំឡេងខ្យល់ដង្ហើមធម្មជាតិ**។
 
 ## ១. រចនាសម្ព័ន្ធឯកសារបញ្ចូលគ្នា
-- \`voices/\` — **ឯកសារសំឡេងដើម Apsara ទាំង ២៣ (\`.mp3\` / \`.wav\`)** ភ្ជាប់មកស្រាប់សម្រាប់ Auto Voice Cloning
+- \`voices/\` — **ឯកសារសំឡេងគំរូ (\`.mp3\` / \`.wav\`)** រួមទាំងសំឡេងដើម Apsara ២៣ និងសំឡេងគំរូក្មេង ៥–១៨ ឆ្នាំ / មនុស្សចាស់ ៦០–១០០ ឆ្នាំ ដែលបានបង្កើត
 - \`scripts/khmer_tts.py\` — បម្លែងអក្សរខ្មែរទៅជា WAV 48 kHz ជាមួយ \`--emotion\`, \`--breath-level\`, \`--conversational\` និង \`--dialogue-json\`
 - \`scripts/video_pipeline.py\` — ផ្គុំរូបភាព/វីដេអូ + សំឡេង + Subtitle \`.srt\` ដោយស្វ័យប្រវត្តិជាមួយ FFmpeg
-- \`resources/unified_voices.json\` — បញ្ជីសំឡេងទាំង ២៣ + Preset ទាំង ៤ + ទម្រង់អារម្មណ៍ទាំង ៨
+- \`resources/unified_voices.json\` — បញ្ជីសំឡេងទាំង ៣៩ (៥–១០០ ឆ្នាំ) + Preset ទាំង ៤ + ទម្រង់អារម្មណ៍ទាំង ៨
 
 ## ២. ឧទាហរណ៍ការប្រើប្រាស់ (ឥតគិតថ្លៃ API ១០០%)
 ### A. សំឡេងសើចសប្បាយ សោកសៅ យំ ឬខឹង មានខ្យល់ដង្ហើម
@@ -770,6 +808,11 @@ python scripts/khmer_tts.py --voice Sota --emotion crying_sobbing --breath-level
 ### B. បង្កើតការសន្ទនា ២ នាក់ឆ្លើយឆ្លងគ្នា (Dialogue Mode)
 \`\`\`bash
 python scripts/khmer_tts.py --dialogue-json examples/dialogue.json --breath-level natural --output conversation.wav
+\`\`\`
+
+### C. បង្កើតសំឡេងគំរូក្មេង ៥–១៨ ឆ្នាំ និងមនុស្សចាស់ ៦០–១០០ ឆ្នាំទាំងអស់ (Offline គ្មានកំណត់កូតា)
+\`\`\`bash
+python scripts/khmer_tts.py --generate-all-samples --reference-dir voices
 \`\`\`
 `;
 }

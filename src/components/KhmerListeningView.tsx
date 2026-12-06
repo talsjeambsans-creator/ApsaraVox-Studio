@@ -25,6 +25,7 @@ import {
 import { normalizeKhmerText } from "../utils/khmerUtils";
 import {
   conversationalizeKhmerText,
+  formatTtsErrorMessage,
   synthesizeKhmerDialogue,
   synthesizeKhmerPreview,
   type DialogueTurn,
@@ -101,6 +102,38 @@ const TEST_PHRASES: Array<{
     emotion: "whisper_secret",
     breath: "expressive",
     text: "ស៊ូ... កុំនិយាយឮពេកណា៎... <breath> ខ្ញុំប្រាប់អាថ៌កំបាំងមួយឱ្យដឹង តែកុំប្រាប់អ្នកណាផ្សេងឱ្យសោះ!",
+  },
+  {
+    id: "kid_joy",
+    label: "កុមារសើច (៦ ឆ្នាំ)",
+    preset: "short_reel",
+    emotion: "happy_laugh",
+    breath: "natural",
+    text: "ម៉ាក់ៗ! <gasp> <breath> មើលមេអំបៅនោះហ្ន៎! ពណ៌ស្អាតដូចផ្កាអ៊ីចឹង! <laugh> កូនសុំទៅរត់លេងនៅសួនបន្តិចបានអត់ម៉ាក់?",
+  },
+  {
+    id: "teen_chat",
+    label: "យុវវ័យ (១៧ ឆ្នាំ)",
+    preset: "short_reel",
+    emotion: "natural",
+    breath: "natural",
+    text: "ហ៊ើយ ពួកម៉ាក! <breath> ប្រឡងឆមាសជិតមកដល់ហើយ តែកុំភ័យពេកណា៎! <laugh> ល្ងាចនេះទៅអង្គុយរៀនជាមួយគ្នា។",
+  },
+  {
+    id: "grandma_story",
+    label: "លោកយាយ (៧៤ ឆ្នាំ)",
+    preset: "storyteller",
+    emotion: "natural",
+    breath: "expressive",
+    text: "ចៅសម្លាញ់យាយអើយ... <breath> មកអង្គុយជិតយាយមក <laugh> យប់នេះយាយនឹងនិទានរឿងព្រេងបុរាណមួយឱ្យចៅស្តាប់មុនចូលគេងណា៎។",
+  },
+  {
+    id: "elder_95",
+    label: "លោកតាទួត (៩៨ ឆ្នាំ)",
+    preset: "storyteller",
+    emotion: "empathetic_comfort",
+    breath: "expressive",
+    text: "បាទ... <breath> កូនចៅទាំងអស់... <breath> តាអាយុកៅសិបប្រាំបីឆ្នាំហើយ... <breath> ចាំពាក្យតាទុកក្នុងចិត្តណា៎ ត្រូវចេះស្រឡាញ់សាមគ្គីគ្នាជានិច្ច។",
   },
 ];
 
@@ -216,6 +249,92 @@ const DIALOGUE_PRESETS: Array<{
       },
     ],
   },
+  {
+    id: "child_parent",
+    label: "កុមារ (៦ ឆ្នាំ) & បងស្រី",
+    moodId: "friends_laugh",
+    speakerA: "Bopha (បុប្ផា)",
+    speakerB: "Mey",
+    turns: [
+      {
+        speakerKey: "A",
+        emotion: "happy_laugh",
+        text: "បងម៉ី! <gasp> <breath> ថ្ងៃនេះកូនគូររូបផ្ទះបានពិន្ទុដប់ពេញហ្មង! <laugh> បងមើលស្អាតអត់?",
+      },
+      {
+        speakerKey: "B",
+        emotion: "happy_laugh",
+        text: "អូហូ! ពូកែម្ល៉េះកូនបុប្ផា! <laugh> <breath> គូរស្អាតណាស់ ល្ងាចនេះបងជូនទៅញ៉ាំការ៉េមណា៎!",
+      },
+      {
+        speakerKey: "A",
+        emotion: "surprised_gasp",
+        text: "អ្ហា៎! មែនហ្អីបង?! <gasp> <breath> យ៉េ! អរគុណបងម៉ីជាងគេលើលោក!",
+      },
+    ],
+  },
+  {
+    id: "youth_school",
+    label: "យុវវ័យ (១៤–១៧ ឆ្នាំ)",
+    moodId: "emotional_comfort",
+    speakerA: "Visal (វិសាល)",
+    speakerB: "Chanthou (ចន្ធូ)",
+    turns: [
+      {
+        speakerKey: "A",
+        emotion: "sad_tearful",
+        text: "ចន្ធូ... <breath> លើកនេះខ្ញុំប្រឡងគណិតវិទ្យាធ្លាក់ពិន្ទុទៀតហើយ... ខ្ញុំភ័យប្រាប់ប៉ាម៉ាក់ណាស់។",
+      },
+      {
+        speakerKey: "B",
+        emotion: "empathetic_comfort",
+        text: "កុំបាក់ទឹកចិត្តអីវិសាល! <breath> នៅមានពេលកែខ្លួនតើ ចាំយើងជួយបង្រៀនឯងរាល់ល្ងាច តោះប្រឹងឡើងវិញណា៎!",
+      },
+    ],
+  },
+  {
+    id: "grandma_grandchild",
+    label: "លោកយាយ (៨៥ ឆ្នាំ) & ចៅ",
+    moodId: "emotional_comfort",
+    speakerA: "Yeay Chantrea (លោកយាយ ចន្ទ្រា)",
+    speakerB: "Kanya (កញ្ញា)",
+    turns: [
+      {
+        speakerKey: "A",
+        emotion: "sad_tearful",
+        text: "ចៅអើយ... <breath> ថ្ងៃនេះម៉េចក៏មកយូរម្ល៉េះ? <breath> យាយអង្គុយចាំផ្លូវចៅតាំងពីព្រឹក...",
+      },
+      {
+        speakerKey: "B",
+        emotion: "empathetic_comfort",
+        text: "លោកយាយ! <breath> មិញចៅរវល់នៅសាលាបន្តិច ចៅទិញនំផ្អែមដែលយាយចូលចិត្តមកផ្ញើផងណា៎!",
+      },
+      {
+        speakerKey: "A",
+        emotion: "happy_laugh",
+        text: "អូ៎... ចៅល្អរបស់យាយ! <laugh> <breath> មកអង្គុយជិតយាយមកកូន...",
+      },
+    ],
+  },
+  {
+    id: "grandpa_blessing",
+    label: "លោកតាទួត (៩៨ ឆ្នាំ) & កូនចៅ",
+    moodId: "podcast_hosts",
+    speakerA: "Ta Prum (លោកតាទួត ព្រំ)",
+    speakerB: "Sophon",
+    turns: [
+      {
+        speakerKey: "A",
+        emotion: "natural",
+        text: "ចៅសុផុន... <breath> តាអាយុកៅសិបប្រាំបីឆ្នាំហើយ... <breath> តាចង់ផ្តាំឱ្យកូនចៅចេះស្រឡាញ់គ្នា និងរក្សាប្រពៃណីយើងណា៎។",
+      },
+      {
+        speakerKey: "B",
+        emotion: "empathetic_comfort",
+        text: "បាទលោកតា! <breath> កូនចៅចងចាំពាក្យទូន្មានរបស់លោកតាជានិច្ច សូមលោកតាមានសុខភាពល្អ និងអាយុយឺនយូរ។",
+      },
+    ],
+  },
 ];
 
 export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
@@ -273,6 +392,24 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
     [voices, speakerBName, speakerAVoice]
   );
 
+  const youthVoices = useMemo(
+    () => voices.filter((v) => v.ageGroup === "child" || v.ageGroup === "teen"),
+    [voices]
+  );
+
+  const seniorVoices = useMemo(
+    () => voices.filter((v) => v.ageGroup === "senior"),
+    [voices]
+  );
+
+  const adultVoices = useMemo(
+    () =>
+      voices.filter(
+        (v) => v.ageGroup !== "child" && v.ageGroup !== "teen" && v.ageGroup !== "senior"
+      ),
+    [voices]
+  );
+
   const spokenText = useMemo(
     () => (autoNormalize ? normalizeKhmerText(text) : text),
     [text, autoNormalize]
@@ -317,9 +454,7 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
         setText(res.text);
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to rewrite Khmer text."
-      );
+      setError(formatTtsErrorMessage(err));
     } finally {
       setRewriting(false);
     }
@@ -353,9 +488,7 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
         );
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to generate conversational script."
-      );
+      setError(formatTtsErrorMessage(err));
     } finally {
       setGeneratingDialogue(false);
     }
@@ -392,7 +525,7 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
       setClips((prev) => [newClip, ...prev].slice(0, 12));
       setActiveClipId(id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to generate audio.");
+      setError(formatTtsErrorMessage(err, selectedVoice?.name));
     } finally {
       setLoading(false);
     }
@@ -441,9 +574,7 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
       setClips((prev) => [newClip, ...prev].slice(0, 12));
       setActiveClipId(id);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to synthesize 2-person dialogue."
-      );
+      setError(formatTtsErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -537,10 +668,10 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                ស្ទូឌីយោសំឡេងខ្មែរ សម្តែងអារម្មណ៍ &amp; ខ្យល់ដង្ហើមពិតៗ
+                ស្ទូឌីយោ ApsaraVox + VoxCPM2 (48 kHz · អារម្មណ៍ &amp; ខ្យល់ដង្ហើម)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                សើចសប្បាយ · សោកសៅ · យំខ្សឹកខ្សួល · ខឹង · ភ្ញាក់ផ្អើល · ខ្សឹប · មានខ្យល់ដង្ហើមដូចមនុស្សពិត
+                ភ្ជាប់ VoxCPM2 ដោយស្វ័យប្រវត្តិ (គ្មាន Gemini) · សើចសប្បាយ · សោកសៅ · យំខ្សឹកខ្សួល · ខឹង · ភ្ញាក់ផ្អើល · ខ្សឹប
               </p>
             </div>
 
@@ -739,18 +870,35 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                    Voice Profile (23 Apsara Voices)
+                    Voice Profile ({voices.length} Voices: 5y–100y)
                   </label>
                   <select
                     value={selectedVoiceName}
                     onChange={(e) => handleSelectVoice(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                    style={{ fontFamily: "var(--font-khmer)" }}
                   >
-                    {voices.map((v) => (
-                      <option key={v.id} value={v.name}>
-                        {v.name} — {v.khmerRole} ({v.language})
-                      </option>
-                    ))}
+                    <optgroup label="មនុស្សចាស់ & លោកតា/លោកយាយ (អាយុ ៦០–១០០ ឆ្នាំ)">
+                      {seniorVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} — {v.khmerRole}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="កុមារ & យុវវ័យ (អាយុ ៥–១៨ ឆ្នាំ)">
+                      {youthVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} — {v.khmerRole}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="សំឡេងមនុស្សពេញវ័យ (Apsara ២៣)">
+                      {adultVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} — {v.khmerRole} ({v.language})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
 
@@ -851,12 +999,29 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
                     value={speakerAName}
                     onChange={(e) => setSpeakerAName(e.target.value)}
                     className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                    style={{ fontFamily: "var(--font-khmer)" }}
                   >
-                    {voices.map((v) => (
-                      <option key={v.id} value={v.name}>
-                        {v.name} ({v.gender === "female" ? "ស្រី" : "ប្រុស"} · {v.language})
-                      </option>
-                    ))}
+                    <optgroup label="មនុស្សចាស់ ៦០–១០០ ឆ្នាំ">
+                      {seniorVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.ageYears} ឆ្នាំ · {v.gender === "female" ? "ស្រី" : "ប្រុស"})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="កុមារ & យុវវ័យ ៥–១៨ ឆ្នាំ">
+                      {youthVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.ageYears} ឆ្នាំ · {v.gender === "female" ? "ស្រី" : "ប្រុស"})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="មនុស្សពេញវ័យ Apsara">
+                      {adultVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.gender === "female" ? "ស្រី" : "ប្រុស"} · {v.language})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
 
@@ -868,12 +1033,29 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
                     value={speakerBName}
                     onChange={(e) => setSpeakerBName(e.target.value)}
                     className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                    style={{ fontFamily: "var(--font-khmer)" }}
                   >
-                    {voices.map((v) => (
-                      <option key={v.id} value={v.name}>
-                        {v.name} ({v.gender === "female" ? "ស្រី" : "ប្រុស"} · {v.language})
-                      </option>
-                    ))}
+                    <optgroup label="មនុស្សចាស់ ៦០–១០០ ឆ្នាំ">
+                      {seniorVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.ageYears} ឆ្នាំ · {v.gender === "female" ? "ស្រី" : "ប្រុស"})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="កុមារ & យុវវ័យ ៥–១៨ ឆ្នាំ">
+                      {youthVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.ageYears} ឆ្នាំ · {v.gender === "female" ? "ស្រី" : "ប្រុស"})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="មនុស្សពេញវ័យ Apsara">
+                      {adultVoices.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name} ({v.gender === "female" ? "ស្រី" : "ប្រុស"} · {v.language})
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
 
@@ -1061,7 +1243,7 @@ export const KhmerListeningView: React.FC<KhmerListeningViewProps> = ({
                   )}
                   {loading
                     ? "កំពុងបង្កើតការសន្ទនា..."
-                    : "ស្តាប់ការសន្ទនា ២ នាក់ (Live Dialogue)"}
+                    : "ស្តាប់ការសន្ទនា ២ នាក់ (VoxCPM2 Auto)"}
                 </button>
               </div>
             </div>

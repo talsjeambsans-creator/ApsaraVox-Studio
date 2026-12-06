@@ -245,18 +245,46 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
         <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
-              Target Apsara Voice
+              Target Voice ({voices.length} Profiles)
             </label>
             <select
               value={selectedVoiceName}
               onChange={(e) => setSelectedVoiceName(e.target.value)}
               className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              style={{ fontFamily: "var(--font-khmer)" }}
             >
-              {voices.map((v) => (
-                <option key={v.id} value={v.name}>
-                  {v.name} ({v.language} · {v.gender})
-                </option>
-              ))}
+              <optgroup label="មនុស្សចាស់ (អាយុ ៦០–១០០ ឆ្នាំ)">
+                {voices
+                  .filter((v) => v.ageGroup === "senior")
+                  .map((v) => (
+                    <option key={v.id} value={v.name}>
+                      {v.name} ({v.ageYears} ឆ្នាំ · {v.gender === "female" ? "ស្រី" : "ប្រុស"})
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="កុមារ & យុវវ័យ (អាយុ ៥–១៨ ឆ្នាំ)">
+                {voices
+                  .filter((v) => v.ageGroup === "child" || v.ageGroup === "teen")
+                  .map((v) => (
+                    <option key={v.id} value={v.name}>
+                      {v.name} ({v.ageYears} ឆ្នាំ · {v.gender === "female" ? "ស្រី" : "ប្រុស"})
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="សំឡេងមនុស្សពេញវ័យ Apsara">
+                {voices
+                  .filter(
+                    (v) =>
+                      v.ageGroup !== "child" &&
+                      v.ageGroup !== "teen" &&
+                      v.ageGroup !== "senior"
+                  )
+                  .map((v) => (
+                    <option key={v.id} value={v.name}>
+                      {v.name} ({v.language} · {v.gender})
+                    </option>
+                  ))}
+              </optgroup>
             </select>
           </div>
 

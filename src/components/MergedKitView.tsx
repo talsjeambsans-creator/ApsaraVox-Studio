@@ -71,7 +71,7 @@ export const MergedKitView: React.FC<MergedKitViewProps> = ({
       "unified_voices.json": {
         path: "resources/unified_voices.json",
         summary:
-          "Combined 23 Apsara voices + 4 VoxCPM2 presets + Khmer/English refText transcripts",
+          `Combined ${voices.length} voices (Apsara 23 + Youth 5–18y + Senior 60–100y) + 4 VoxCPM2 presets`,
         content: generateUnifiedManifestJson(voices, VOICE_PRESETS),
       },
       "voices.csv": {
@@ -131,7 +131,7 @@ export const MergedKitView: React.FC<MergedKitViewProps> = ({
           </h2>
           <p className="text-sm text-slate-600 leading-relaxed">
             Merges VoxCPM2 (48 kHz local synthesis + FFmpeg video assembly) with all 23
-            authentic Apsara voice audio files bundled inside <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">voices/</code> and Khmer/English reference transcripts. No API keys required.
+            authentic Apsara voice files plus 8 Child/Youth (5–18y) and 8 Senior/Elder (60–100y) profiles and any generated <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">voices/*.wav</code> samples. No API keys required.
           </p>
         </div>
 
@@ -142,7 +142,7 @@ export const MergedKitView: React.FC<MergedKitViewProps> = ({
           className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
         >
           <FolderArchive className="w-4 h-4" />
-          {zipLoading ? "Packaging 23 Voices + Code..." : "Download Merged Kit (.zip)"}
+          {zipLoading ? `Packaging ${voices.length} Voices + Code...` : "Download Merged Kit (.zip)"}
         </button>
       </div>
 

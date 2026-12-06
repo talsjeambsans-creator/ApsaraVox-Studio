@@ -32,7 +32,7 @@ const NAV_ITEMS: {
   {
     id: "voices",
     label: "Voice Bridge",
-    sublabel: "23 Apsara Voices × VoxCPM2",
+    sublabel: "Apsara 23 · 5–18y · 60–100y",
     icon: Mic2,
   },
   {
@@ -75,8 +75,8 @@ export default function App() {
       .then((d) => {
         const rawVoices = d?.voicesManifest?.voices;
         if (Array.isArray(rawVoices) && rawVoices.length > 0) {
-          setVoices((prev) =>
-            rawVoices.map((rv: Partial<ApsaraVoice>) => {
+          setVoices((prev) => {
+            const mappedRaw = rawVoices.map((rv: Partial<ApsaraVoice>) => {
               const existing = prev.find((p) => p.id === rv.id);
               return {
                 id: rv.id || existing?.id || "",
@@ -93,7 +93,7 @@ export default function App() {
                 format:
                   (rv.format as "mp3" | "wav") || existing?.format || "mp3",
                 filePath: rv.filePath || existing?.filePath || "",
-                sampleUrl: existing?.sampleUrl || "",
+                sampleUrl: existing?.sampleUrl ?? "",
                 refText: rv.refText || existing?.refText || "",
                 recommendedPreset: existing?.recommendedPreset || "storyteller",
                 khmerRole: existing?.khmerRole || "សំឡេងសន្ទនាធម្មជាតិ",
@@ -103,13 +103,38 @@ export default function App() {
                 conversationalSample:
                   existing?.conversationalSample || rv.refText || "",
                 prebuiltVoice: existing?.prebuiltVoice || "Kore",
+                ageGroup: existing?.ageGroup || "adult",
+                ageYears: existing?.ageYears,
+                ageLabel: existing?.ageLabel,
+                origin: existing?.origin || "apsara",
               };
-            })
-          );
+            });
+            const rawIds = new Set(mappedRaw.map((v: ApsaraVoice) => v.id));
+            const extraVoices = prev.filter((p) => !rawIds.has(p.id));
+            const mergedList = [...mappedRaw, ...extraVoices];
+            const generated = d?.generatedSamples as Record<string, string> | undefined;
+            if (generated && typeof generated === "object") {
+              const cachedMap: Record<string, string> = {};
+              for (const v of mergedList) {
+                if (!v.sampleUrl && generated[v.filePath]) {
+                  cachedMap[v.name] = generated[v.filePath];
+                }
+              }
+              if (Object.keys(cachedMap).length > 0) {
+                setLocalSamples((ls) => ({ ...cachedMap, ...ls }));
+              }
+            }
+            return mergedList;
+          });
         }
       })
       .catch(() => {});
   }, []);
+
+  const voicesWithSamples = voices.map((v) => ({
+    ...v,
+    sampleUrl: localSamples[v.name] || v.sampleUrl,
+  }));
 
   const handleAttachLocalSamples = (updates: Record<string, string>) => {
     setLocalSamples((prev) => ({ ...prev, ...updates }));
@@ -166,7 +191,7 @@ export default function App() {
   const handleDownloadZip = async () => {
     setZipLoading(true);
     try {
-      const blob = await buildMergedZipBlob(voices, project);
+      const blob = await buildMergedZipBlob(voicesWithSamples, project);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -224,9 +249,9 @@ export default function App() {
         </nav>
 
         <div className="hidden lg:block mt-auto p-5 border-t border-slate-200 space-y-2 text-xs text-slate-500">
-          <div className="font-medium text-slate-700">Zero-API Local Mode</div>
+          <div className="font-medium text-slate-700">ApsaraVox + VoxCPM2</div>
           <div className="tabular-nums">
-            {voices.length} Apsara Voices · 4 VoxCPM2 Presets
+            {voices.length} Voices (5y–100y)
           </div>
           <div className="tabular-nums">
             {project.scenes.length} Scenes · 48 kHz WAV
@@ -258,7 +283,7 @@ export default function App() {
         <main className="flex-1 p-6 max-w-[1400px] w-full mx-auto">
           {section === "voices" && (
             <VoiceBridgeView
-              voices={voices}
+              voices={voicesWithSamples}
               selectedVoiceId={selectedVoiceId}
               onSelectVoice={setSelectedVoiceId}
               localSamples={localSamples}
@@ -267,11 +292,11 @@ export default function App() {
             />
           )}
 
-          {section === "listen" && <KhmerListeningView voices={voices} />}
+          {section === "listen" && <KhmerListeningView voices={voicesWithSamples} />}
 
           {section === "script" && (
             <ScriptWorkbenchView
-              voices={voices}
+              voices={voicesWithSamples}
               onExportChunksToStoryboard={handleExportChunksToStoryboard}
             />
           )}
@@ -280,13 +305,13 @@ export default function App() {
             <StoryboardBuilderView
               project={project}
               onChangeProject={setProject}
-              voices={voices}
+              voices={voicesWithSamples}
             />
           )}
 
           {section === "kit" && (
             <MergedKitView
-              voices={voices}
+              voices={voicesWithSamples}
               project={project}
               onDownloadZip={handleDownloadZip}
               zipLoading={zipLoading}

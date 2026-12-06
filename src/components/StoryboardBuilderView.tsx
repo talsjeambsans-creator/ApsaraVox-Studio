@@ -28,7 +28,10 @@ import {
   estimateSpeechDurationSec,
   normalizeKhmerText,
 } from "../utils/khmerUtils";
-import { synthesizeKhmerPreview } from "../utils/ttsClient";
+import {
+  formatTtsErrorMessage,
+  synthesizeKhmerPreview,
+} from "../utils/ttsClient";
 import { KhmerAudioPlayer } from "./KhmerAudioPlayer";
 
 interface StoryboardBuilderViewProps {
@@ -164,9 +167,7 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
       updateScene(index, { localAudioUrl: url });
       setActiveAudioSceneIdx(index);
     } catch (err) {
-      setSceneAudioError(
-        err instanceof Error ? err.message : "Failed to synthesize scene audio."
-      );
+      setSceneAudioError(formatTtsErrorMessage(err, scene.voice));
     } finally {
       setLoadingSceneIdx(null);
     }
@@ -546,12 +547,40 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
                                 updateScene(idx, { voice: e.target.value })
                               }
                               className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                              style={{ fontFamily: "var(--font-khmer)" }}
                             >
-                              {voices.map((v) => (
-                                <option key={v.id} value={v.name}>
-                                  {v.name} ({v.language === "Khmer" ? "KM" : "EN"})
-                                </option>
-                              ))}
+                              <optgroup label="មនុស្សចាស់ (៦០–១០០ ឆ្នាំ)">
+                                {voices
+                                  .filter((v) => v.ageGroup === "senior")
+                                  .map((v) => (
+                                    <option key={v.id} value={v.name}>
+                                      {v.name} ({v.ageYears} ឆ្នាំ)
+                                    </option>
+                                  ))}
+                              </optgroup>
+                              <optgroup label="កុមារ & យុវវ័យ (៥–១៨ ឆ្នាំ)">
+                                {voices
+                                  .filter((v) => v.ageGroup === "child" || v.ageGroup === "teen")
+                                  .map((v) => (
+                                    <option key={v.id} value={v.name}>
+                                      {v.name} ({v.ageYears} ឆ្នាំ)
+                                    </option>
+                                  ))}
+                              </optgroup>
+                              <optgroup label="មនុស្សពេញវ័យ Apsara">
+                                {voices
+                                  .filter(
+                                    (v) =>
+                                      v.ageGroup !== "child" &&
+                                      v.ageGroup !== "teen" &&
+                                      v.ageGroup !== "senior"
+                                  )
+                                  .map((v) => (
+                                    <option key={v.id} value={v.name}>
+                                      {v.name} ({v.language === "Khmer" ? "KM" : "EN"})
+                                    </option>
+                                  ))}
+                              </optgroup>
                             </select>
                           </div>
 
