@@ -2,33 +2,33 @@
   "news_anchor": {
     "label": "Podcast & Broadcast Host",
     "khmerLabel": "ពិធីករផតខាស & សន្ទនាស៊ីជម្រៅ",
-    "style": "Warm, articulate, engaging conversational podcast host speaking natural Khmer with clear dynamic intonation, friendly human cadence, subtle breaths, and expressive emphasis rather than flat reading",
+    "style": "Warm, articulate, engaging conversational podcast host speaking natural Khmer with clear dynamic intonation, audible natural breathing between thoughts, and expressive human emphasis",
     "cfg_value": 1.85,
-    "inference_timesteps": 14,
-    "sentence_pause_ms": 140
+    "inference_timesteps": 15,
+    "sentence_pause_ms": 135
   },
   "storyteller": {
-    "label": "Conversational Storyteller",
+    "label": "Emotional Storyteller",
     "khmerLabel": "អ្នកនិទាន & សន្ទនាមានទឹកដម",
-    "style": "Warm, heartfelt, expressive Khmer conversational storyteller with rich melodic pitch contours, intimate natural pauses, gentle emotional warmth, and lifelike human breathing like speaking face-to-face",
+    "style": "Deeply expressive Khmer conversational storyteller with rich emotional range—capable of warm smiles, tender sorrow, trembling tearful moments, audible soft breaths and sighs, and lifelike face-to-face intimacy",
     "cfg_value": 1.9,
     "inference_timesteps": 16,
-    "sentence_pause_ms": 160
+    "sentence_pause_ms": 155
   },
   "short_reel": {
     "label": "Lively Everyday Chat",
-    "khmerLabel": "សន្ទនារស់រវើក ធម្មជាតិ",
-    "style": "Spontaneous, lively, smiling everyday Khmer conversation, natural upbeat rhythm, expressive reactions, warm friendly inflection like chatting closely with a friend",
+    "khmerLabel": "សន្ទនារស់រវើក សើចសប្បាយ",
+    "style": "Spontaneous, lively, animated everyday Khmer conversation with bright smiles, natural light laughter, quick expressive reactions, audible breaths, and energetic friendly inflection",
     "cfg_value": 1.8,
-    "inference_timesteps": 14,
-    "sentence_pause_ms": 110
+    "inference_timesteps": 15,
+    "sentence_pause_ms": 105
   },
   "teacher": {
-    "label": "Friendly Mentor",
-    "khmerLabel": "គ្រូសន្ទនារួសរាយ & កក់ក្តៅ",
-    "style": "Calm, kind, approachable Khmer conversational mentor, relaxed everyday phrasing, encouraging warm smile in the voice, natural conversational rhythm without stiffness",
+    "label": "Empathetic Mentor",
+    "khmerLabel": "គ្រូសន្ទនា កក់ក្តៅ & លួងលោម",
+    "style": "Kind, empathetic, gentle Khmer conversational mentor with comforting warmth, soft reassuring breaths, calm patient cadence, and sincere human emotion",
     "cfg_value": 1.85,
-    "inference_timesteps": 14,
-    "sentence_pause_ms": 150
+    "inference_timesteps": 15,
+    "sentence_pause_ms": 145
   }
 }

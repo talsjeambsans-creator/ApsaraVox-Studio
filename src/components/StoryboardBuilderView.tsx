@@ -14,8 +14,11 @@ import {
   Volume2,
 } from "lucide-react";
 import {
+  EMOTION_MODES,
   VOICE_PRESETS,
   type ApsaraVoice,
+  type BreathLevel,
+  type EmotionKey,
   type PresetKey,
   type StoryboardProject,
   type StoryboardScene,
@@ -107,6 +110,8 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
       text: "ចាស សូមបញ្ចូលឃ្លាសន្ទនាភាសាខ្មែរសម្រាប់ឈុតនេះណា៎។",
       voice: project.default_voice || "Sophon",
       preset: project.default_preset || "storyteller",
+      emotion: "natural",
+      breath_level: "natural",
       clone_mode: "continuation",
       pause_ms: 180,
       ken_burns: true,
@@ -151,6 +156,8 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
         text: normalizeKhmerText(scene.text),
         voice: voiceObj,
         preset: scene.preset,
+        emotion: scene.emotion ?? "natural",
+        breathLevel: scene.breath_level ?? "natural",
         conversationalMode: scene.conversational ?? true,
       });
       if (scene.localAudioUrl) URL.revokeObjectURL(scene.localAudioUrl);
@@ -528,7 +535,7 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
                           />
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                           <div>
                             <label className="block text-[11px] text-slate-500 mb-1">
                               Voice Profile
@@ -573,24 +580,64 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
 
                           <div>
                             <label className="block text-[11px] text-slate-500 mb-1">
-                              Clone Mode
+                              Emotion (អារម្មណ៍)
                             </label>
                             <select
-                              value={scene.clone_mode}
+                              value={scene.emotion ?? "natural"}
                               onChange={(e) =>
                                 updateScene(idx, {
-                                  clone_mode: e.target.value as
-                                    | "continuation"
-                                    | "zeroshot"
-                                    | "style_only",
+                                  emotion: e.target.value as EmotionKey,
                                 })
                               }
                               className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                              style={{ fontFamily: "var(--font-khmer)" }}
                             >
-                              <option value="continuation">Clone + RefText</option>
-                              <option value="zeroshot">Zero-Shot WAV</option>
-                              <option value="style_only">Style Only</option>
+                              {(Object.keys(EMOTION_MODES) as EmotionKey[]).map(
+                                (ek) => (
+                                  <option key={ek} value={ek}>
+                                    {EMOTION_MODES[ek].khmerLabel}
+                                  </option>
+                                )
+                              )}
                             </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] text-slate-500 mb-1">
+                              Breath / Clone Mode
+                            </label>
+                            <div className="flex gap-1">
+                              <select
+                                value={scene.breath_level ?? "natural"}
+                                onChange={(e) =>
+                                  updateScene(idx, {
+                                    breath_level: e.target.value as BreathLevel,
+                                  })
+                                }
+                                className="w-1/2 px-1.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                                style={{ fontFamily: "var(--font-khmer)" }}
+                              >
+                                <option value="subtle">តិច</option>
+                                <option value="natural">ធម្មតា</option>
+                                <option value="expressive">ច្បាស់</option>
+                              </select>
+                              <select
+                                value={scene.clone_mode}
+                                onChange={(e) =>
+                                  updateScene(idx, {
+                                    clone_mode: e.target.value as
+                                      | "continuation"
+                                      | "zeroshot"
+                                      | "style_only",
+                                  })
+                                }
+                                className="w-1/2 px-1.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                              >
+                                <option value="continuation">Clone</option>
+                                <option value="zeroshot">WAV</option>
+                                <option value="style_only">Style</option>
+                              </select>
+                            </div>
                           </div>
 
                           <div className="flex flex-col justify-between">

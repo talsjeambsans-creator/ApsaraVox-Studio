@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import {
+  EMOTION_MODES,
   VOICE_PRESETS,
   type ApsaraVoice,
   type StoryboardProject,
@@ -12,7 +13,7 @@ export function generateUnifiedManifestJson(
   presets: Record<string, VoicePreset> = VOICE_PRESETS
 ): string {
   const payload = {
-    name: "ApsaraVox Zero-API Conversational Khmer Voice & Preset Manifest",
+    name: "ApsaraVox Zero-API Emotional & Conversational Khmer Manifest",
     mode: "local-voxcpm2-conversational-cloning",
     apiKeyRequired: false,
     voxcpm2DefaultModel: "ravuthz/VoxCPM2-khmer",
@@ -20,6 +21,7 @@ export function generateUnifiedManifestJson(
     sampleRateHz: 48000,
     totalVoices: voices.length,
     presets,
+    emotions: EMOTION_MODES,
     voices: voices.map((v) => ({
       id: v.id,
       name: v.name,
@@ -73,7 +75,7 @@ export function generateUnifiedVoicesCsv(voices: ApsaraVoice[]): string {
 }
 
 export function generateUnifiedKhmerTtsPy(): string {
-  return `"""Zero-API-Key Conversational Khmer TTS & Voice Cloning Engine (VoxCPM2 48 kHz + 23 Apsara Profiles)."""
+  return `"""Zero-API-Key Emotional & Conversational Khmer TTS Engine (VoxCPM2 48 kHz + 23 Apsara Voices)."""
 
 from __future__ import annotations
 
@@ -91,10 +93,16 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT_DIR / "resources" / "unified_voices.json"
 DEFAULT_MODEL = "ravuthz/VoxCPM2-khmer"
 
+BREATH_HINTS = {
+    "subtle": "light subtle natural breathing between clauses",
+    "natural": "clearly audible natural human breathing, soft inhales before phrases",
+    "expressive": "vivid audible breathing, emotional sighs, airy vocal breathiness and lifelike pauses",
+}
+
 
 def load_unified_manifest(path: Path = MANIFEST_PATH) -> dict[str, Any]:
     if not path.exists():
-        return {"presets": {}, "voices": []}
+        return {"presets": {}, "emotions": {}, "voices": []}
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -109,8 +117,8 @@ def find_voice_entry(manifest: dict[str, Any], voice_name: str | None) -> dict[s
 
 
 def prepare_conversational_khmer(text: str) -> str:
-    """Convert screenplay cue tags into natural prosody pauses for VoxCPM2."""
-    cleaned = re.sub(r"<(?:breath|sigh)>", " ... ", text, flags=re.IGNORECASE)
+    """Translate inline breath/emotion tags into natural prosody pauses for VoxCPM2."""
+    cleaned = re.sub(r"<(?:breath|sigh|cry|sob)>", " ... ", text, flags=re.IGNORECASE)
     cleaned = re.sub(r"<(?:laugh|gasp)>", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\\|[^|]+\\|", "", cleaned)
     return re.sub(r"\\s{2,}", " ", cleaned).strip()
@@ -163,7 +171,8 @@ def split_khmer_sentences(text: str, max_chars: int = 160) -> list[str]:
     return chunks
 
 
-def trim_silence(audio: np.ndarray, sample_rate: int, threshold: float = 0.006, pad_ms: int = 45) -> np.ndarray:
+def trim_silence(audio: np.ndarray, sample_rate: int, threshold: float = 0.004, pad_ms: int = 75) -> np.ndarray:
+    """Keep generous 75 ms breath tails so natural inhales and exhales are preserved."""
     if audio.size == 0:
         return audio
     mask = np.abs(audio) > threshold
@@ -175,7 +184,6 @@ def trim_silence(audio: np.ndarray, sample_rate: int, threshold: float = 0.006, 
 
 
 def apply_edge_fade(audio: np.ndarray, sample_rate: int, fade_ms: int = 8) -> np.ndarray:
-    """Apply smooth 8 ms cosine edge fades so conversational turns connect seamlessly."""
     fade_samples = min(int(sample_rate * (fade_ms / 1000.0)), audio.shape[0] // 4)
     if fade_samples <= 1:
         return audio
@@ -238,7 +246,7 @@ def synthesize_voxcpm_text(
     prompt_wav: str | None = None,
     prompt_text: str | None = None,
     cfg_value: float = 1.85,
-    inference_timesteps: int = 14,
+    inference_timesteps: int = 15,
     max_chars: int = 160,
     sentence_pause_ms: int = 135,
     do_trim: bool = True,
@@ -282,27 +290,36 @@ def resolve_voice_and_style(
     ref_dir: Path,
     default_preset: str | None,
     default_voice: str | None,
+    default_emotion: str = "natural",
+    default_breath: str = "natural",
     conversational: bool = True,
     cli_ref_wav: str | None = None,
     cli_prompt_wav: str | None = None,
     cli_prompt_text: str | None = None,
 ) -> dict[str, Any]:
     presets = manifest.get("presets", {})
+    emotions = manifest.get("emotions", {})
     voice_name = item.get("voice") or default_voice
     voice_entry = find_voice_entry(manifest, voice_name)
 
     preset_key = item.get("preset") or (voice_entry.get("recommendedPreset") if voice_entry else None) or default_preset
     preset = presets.get(preset_key or "", {})
 
+    emotion_key = item.get("emotion") or default_emotion
+    emotion = emotions.get(emotion_key, {})
+    breath_key = item.get("breath_level") or default_breath
+    breath_hint = BREATH_HINTS.get(breath_key, BREATH_HINTS["natural"])
+
     base_style = item.get("style") if "style" in item else preset.get("style", "")
     persona = voice_entry.get("conversationalPersona", "") if voice_entry else ""
-    if conversational and persona and base_style:
-        style = f"{persona}. {base_style}"
-    else:
-        style = base_style or persona or None
+    emotion_tag = emotion.get("voxcpmTag", "")
 
-    cfg_value = float(item.get("cfg_value") or preset.get("cfg_value", 1.85))
-    steps = int(item.get("inference_timesteps") or preset.get("inference_timesteps", 14))
+    style_parts = [p for p in (emotion_tag, breath_hint, persona if conversational else "", base_style) if p]
+    style = ", ".join(style_parts) if style_parts else None
+
+    cfg_base = float(item.get("cfg_value") or preset.get("cfg_value", 1.85))
+    cfg_value = round(cfg_base + float(emotion.get("cfgDelta", 0.0)), 2)
+    steps = int(item.get("inference_timesteps") or preset.get("inference_timesteps", 15))
     pause_ms = int(item.get("pause_ms") or preset.get("sentence_pause_ms", 135))
 
     clone_mode = item.get("clone_mode", "continuation")
@@ -320,7 +337,7 @@ def resolve_voice_and_style(
                 prompt_text = voice_entry["refText"]
         else:
             print(
-                f"[Style Fallback] Sample '{candidate}' not found locally; synthesizing with conversational preset '{preset_key}'.",
+                f"[Style Fallback] Sample '{candidate}' not found locally; synthesizing with emotional preset '{preset_key}' + '{emotion_key}'.",
                 file=sys.stderr,
             )
 
@@ -337,18 +354,20 @@ def resolve_voice_and_style(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="ApsaraVox Zero-API Conversational Khmer TTS (VoxCPM2 + 23 Apsara Voices)")
+    parser = argparse.ArgumentParser(description="ApsaraVox Zero-API Emotional Khmer TTS (VoxCPM2 + 23 Apsara Voices)")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--text", help="Khmer/multilingual text to speak")
     source.add_argument("--text-file", help="Path to UTF-8 text file")
     source.add_argument("--batch-json", help="Batch JSON file (scenes or lines)")
-    source.add_argument("--dialogue-json", help="2-person dialogue JSON array [{voice, preset, text}, ...] merged into one WAV")
+    source.add_argument("--dialogue-json", help="2-person dialogue JSON array [{voice, preset, emotion, text}, ...] merged into one WAV")
 
     parser.add_argument("--voice", default="Sophon", help="Apsara voice profile name (e.g. Sophon, Sota, Maly)")
     parser.add_argument("--clone-mode", default="continuation", choices=["continuation", "zeroshot", "style_only"])
     parser.add_argument("--preset", default=None, help="VoxCPM2 preset (news_anchor, storyteller, short_reel, teacher)")
+    parser.add_argument("--emotion", default="natural", help="Emotion mode (natural, happy_laugh, sad_tearful, crying_sobbing, angry_intense, surprised_gasp, whisper_secret, empathetic_comfort)")
+    parser.add_argument("--breath-level", default="natural", choices=["subtle", "natural", "expressive"], help="Audible breathing intensity")
     parser.add_argument("--style", default=None, help="Explicit VoxCPM2 style description")
-    parser.add_argument("--conversational", action="store_true", default=True, help="Enable natural conversational intonation & persona blending")
+    parser.add_argument("--conversational", action="store_true", default=True, help="Enable natural conversational persona & emotional nuance")
     parser.add_argument("--reference-wav", default=None, help="Override zero-shot reference WAV/MP3")
     parser.add_argument("--prompt-wav", default=None, help="Override continuation prompt WAV/MP3")
     parser.add_argument("--prompt-text", default=None, help="Override transcript of --prompt-wav")
@@ -377,7 +396,7 @@ def main() -> None:
         segments: list[np.ndarray] = []
         for idx, turn in enumerate(turns):
             resolved = resolve_voice_and_style(
-                turn, manifest, ref_dir, args.preset, args.voice, args.conversational
+                turn, manifest, ref_dir, args.preset, args.voice, args.emotion, args.breath_level, args.conversational
             )
             wav, sr = synthesize_voxcpm_text(
                 vox_model,
@@ -413,7 +432,7 @@ def main() -> None:
             if "clone_mode" not in item:
                 item["clone_mode"] = args.clone_mode
             resolved = resolve_voice_and_style(
-                item, manifest, ref_dir, args.preset, args.voice, args.conversational, args.reference_wav, args.prompt_wav, args.prompt_text
+                item, manifest, ref_dir, args.preset, args.voice, args.emotion, args.breath_level, args.conversational, args.reference_wav, args.prompt_wav, args.prompt_text
             )
             out_wav = out_dir / f"{item_id}.wav"
             wav, sr = synthesize_voxcpm_text(
@@ -452,6 +471,8 @@ def main() -> None:
         ref_dir,
         args.preset,
         args.voice,
+        args.emotion,
+        args.breath_level,
         args.conversational,
         args.reference_wav,
         args.prompt_wav,
@@ -482,7 +503,7 @@ if __name__ == "__main__":
 }
 
 export function generateUnifiedVideoPipelinePy(): string {
-  return `"""Zero-API-Key Conversational Khmer Video Assembly Pipeline (VoxCPM2 + 23 Apsara Profiles + FFmpeg + SRT)."""
+  return `"""Zero-API-Key Emotional & Conversational Khmer Video Pipeline (VoxCPM2 + 23 Apsara Profiles + FFmpeg + SRT)."""
 
 from __future__ import annotations
 
@@ -501,7 +522,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def clean_subtitle_text(text: str) -> str:
-    cleaned = re.sub(r"<(?:breath|laugh|gasp|sigh)>", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<(?:breath|laugh|gasp|sigh|cry|sob)>", "", text, flags=re.IGNORECASE)
     cleaned = re.sub(r"\\|[^|]+\\|", "", cleaned)
     return re.sub(r"\\s{2,}", " ", cleaned).strip()
 
@@ -539,6 +560,8 @@ def generate_batch_audio(storyboard: dict[str, Any], storyboard_dir: Path, audio
             "text": scene["text"],
             "voice": scene.get("voice") or storyboard.get("default_voice", "Sophon"),
             "preset": scene.get("preset") or storyboard.get("default_preset", "storyteller"),
+            "emotion": scene.get("emotion", "natural"),
+            "breath_level": scene.get("breath_level", "natural"),
             "clone_mode": scene.get("clone_mode", "continuation"),
             "pause_ms": scene.get("pause_ms", 150),
             **({"style": scene["customStyle"]} if scene.get("customStyle") else {}),
@@ -721,40 +744,32 @@ cd llama.cpp-omni
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON
 cmake --build build --target voxcpm2-cli --config Release -j
 huggingface-cli download ggml-org/VoxCPM2-GGUF --local-dir .\\models\\voxcpm2-gguf
-.\\build\\bin\\Release\\voxcpm2-cli --baselm .\\models\\voxcpm2-gguf\\VoxCPM2-BaseLM-Q8_0.gguf --acoustic .\\models\\voxcpm2-gguf\\VoxCPM2-Acoustic-F16.gguf --prompt "(Warm conversational Cambodian voice, natural melodic intonation) សួស្តី! ថ្ងៃនេះសុខសប្បាយជាទេ?" --output output.wav
+.\\build\\bin\\Release\\voxcpm2-cli --baselm .\\models\\voxcpm2-gguf\\VoxCPM2-BaseLM-Q8_0.gguf --acoustic .\\models\\voxcpm2-gguf\\VoxCPM2-Acoustic-F16.gguf --prompt "(Warm conversational Cambodian voice, audible soft breaths) សួស្តី! ថ្ងៃនេះសុខសប្បាយជាទេ?" --output output.wav
 \`\`\`
 `;
 }
 
 export function generateUnifiedReadmeMd(): string {
-  return `# ApsaraVox Zero-API Conversational Khmer TTS & Video Kit (VoxCPM2 + 23 Apsara Voices)
+  return `# ApsaraVox Zero-API Emotional & Conversational Khmer TTS Kit (VoxCPM2 + 23 Apsara Voices)
 
-កញ្ចប់បញ្ចូលគ្នាដោយ **មិនប្រើ API Key (0 API Cost ១០០%)** រវាង **VoxCPM2** (48 kHz Local TTS & FFmpeg Video Pipeline) និង **បញ្ជីសំឡេង Apsara ទាំង ២៣** ដែលបានធ្វើឱ្យមាន **ទឹកដមសន្ទនាធម្មជាតិ ដូចមនុស្សនិយាយសន្ទនាគ្នាពិតៗ**។
+កញ្ចប់បញ្ចូលគ្នាដោយ **មិនប្រើ API Key (0 API Cost ១០០%)** រវាង **VoxCPM2** (48 kHz Local TTS & FFmpeg Video Pipeline) និង **បញ្ជីសំឡេង Apsara ទាំង ២៣** ដែលអាចសម្តែងអារម្មណ៍ខ្មែរដូចមនុស្សពិតៗ៖ **សើចសប្បាយ សោកសៅ យំខ្សឹកខ្សួល ខឹង ភ្ញាក់ផ្អើល ខ្សឹប លួងលោម** និង **មានសំឡេងខ្យល់ដង្ហើមធម្មជាតិ**។
 
 ## ១. រចនាសម្ព័ន្ធឯកសារបញ្ចូលគ្នា
 - \`voices/\` — **ឯកសារសំឡេងដើម Apsara ទាំង ២៣ (\`.mp3\` / \`.wav\`)** ភ្ជាប់មកស្រាប់សម្រាប់ Auto Voice Cloning
-- \`scripts/khmer_tts.py\` — បម្លែងអក្សរខ្មែរទៅជា WAV 48 kHz ជាមួយ \`--conversational\` (ទឹកដមសន្ទនា, 8ms crossfade) និង \`--dialogue-json\` (សន្ទនា ២ នាក់ឆ្លើយឆ្លងគ្នា)
+- \`scripts/khmer_tts.py\` — បម្លែងអក្សរខ្មែរទៅជា WAV 48 kHz ជាមួយ \`--emotion\`, \`--breath-level\`, \`--conversational\` និង \`--dialogue-json\`
 - \`scripts/video_pipeline.py\` — ផ្គុំរូបភាព/វីដេអូ + សំឡេង + Subtitle \`.srt\` ដោយស្វ័យប្រវត្តិជាមួយ FFmpeg
-- \`resources/unified_voices.json\` — បញ្ជីសំឡេងទាំង ២៣ (១៩ ខ្មែរ + ៤ អង់គ្លេស) បូករួម \`conversationalPersona\` និង Preset ទាំង ៤
-- \`resources/voices.csv\` — តារាង Excel / Google Sheets (UTF-8 BOM)
-- \`examples/storyboard.json\` និង \`examples/subtitles.srt\` — គម្រោងវីដេអូ និង Subtitle សម្រាប់ CapCut / Premiere Pro / DaVinci Resolve
-- \`references/low_vram_gguf_guide.md\` — ការណែនាំសម្រាប់ GPU 4 GB (GGUF Q8_0) ឬ CPU
+- \`resources/unified_voices.json\` — បញ្ជីសំឡេងទាំង ២៣ + Preset ទាំង ៤ + ទម្រង់អារម្មណ៍ទាំង ៨
 
-## ២. របៀបប្រើប្រាស់ (ឥតគិតថ្លៃ API ១០០%)
-### A. បង្កើតសំឡេងសន្ទនាមានទឹកដម (Single Voice)
+## ២. ឧទាហរណ៍ការប្រើប្រាស់ (ឥតគិតថ្លៃ API ១០០%)
+### A. សំឡេងសើចសប្បាយ សោកសៅ យំ ឬខឹង មានខ្យល់ដង្ហើម
 \`\`\`bash
 pip install voxcpm soundfile numpy torch
-python scripts/khmer_tts.py --voice Sophon --conversational --text "បាទ សួស្តីបង! ថ្ងៃនេះម៉េចដែរ សុខសប្បាយជាទេ?" --output sophon_chat.wav
+python scripts/khmer_tts.py --voice Sota --emotion crying_sobbing --breath-level expressive --text "ហ៊ឹម... ខ្ញុំពិតជាពិបាកចិត្តណាស់..." --output sota_cry.wav
 \`\`\`
 
 ### B. បង្កើតការសន្ទនា ២ នាក់ឆ្លើយឆ្លងគ្នា (Dialogue Mode)
 \`\`\`bash
-python scripts/khmer_tts.py --dialogue-json examples/dialogue.json --output conversation.wav
-\`\`\`
-
-### C. ផលិតវីដេអូ + Subtitle ស្វ័យប្រវត្តិ
-\`\`\`bash
-python scripts/video_pipeline.py --storyboard examples/storyboard.json --output-dir build_video --device auto
+python scripts/khmer_tts.py --dialogue-json examples/dialogue.json --breath-level natural --output conversation.wav
 \`\`\`
 `;
 }
@@ -792,13 +807,24 @@ export async function buildMergedZipBlob(
       [
         {
           voice: "Sota",
-          preset: "short_reel",
-          text: "អូ៎ សួស្តីបងសុផុន! ថ្ងៃនេះយើងសាកស្តាប់សំឡេងខ្មែរបែបសន្ទនាគ្នាលេងតិចមើល!",
+          preset: "storyteller",
+          emotion: "sad_tearful",
+          breath_level: "expressive",
+          text: "ហ៊ឹម... បងសុផុន! <breath> ថ្ងៃនេះខ្ញុំហត់នឿយ ហើយពិបាកចិត្តខ្លាំងណាស់...",
         },
         {
           voice: "Sophon",
-          preset: "storyteller",
-          text: "បាទ ល្អណាស់សុតា! ស្តាប់ទៅពិតជាមានទឹកដម និងធម្មជាតិដូចមនុស្សជជែកគ្នាពិតៗអ៊ីចឹងណា៎។",
+          preset: "teacher",
+          emotion: "empathetic_comfort",
+          breath_level: "natural",
+          text: "កុំយំអីសុតា... <breath> បងនៅទីនេះស្តាប់អូនគ្រប់យ៉ាង តោះនិយាយប្រាប់បងមកណា៎។",
+        },
+        {
+          voice: "Sota",
+          preset: "short_reel",
+          emotion: "happy_laugh",
+          breath_level: "natural",
+          text: "ចាស អរគុណបងសុផុន! <laugh> <breath> បានបងជួយលួងលោមអ៊ីចឹង ខ្ញុំធូរចិត្តច្រើនណាស់!",
         },
       ],
       null,

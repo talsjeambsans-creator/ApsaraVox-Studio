@@ -33,6 +33,42 @@ const ttsAi = new GoogleGenAI({
 
 const VALID_PREBUILT_VOICES = new Set(["Kore", "Zephyr", "Puck", "Charon", "Fenrir"]);
 
+const EMOTION_DIRECTIONS: Record<string, string> = {
+  natural:
+    "Speak in a relaxed, genuine everyday conversational tone with warm human presence, natural Khmer pitch melody, and soft audible breaths between phrases",
+  happy_laugh:
+    "Speak with genuine joy, a bright audible smile in the voice, cheerful upbeat warmth, and natural light chuckles or laughter woven effortlessly into the speech",
+  sad_tearful:
+    "Speak with genuine deep sadness and heartache, low tender trembling tone, heavy audible sighs, slow fragile pauses, and quiet emotional vulnerability",
+  crying_sobbing:
+    "Speak with a breaking, tear-filled voice as if actively crying or fighting back sobs—quivering pitch, wet choked-up breath catches, trembling pauses, and raw heartfelt grief",
+  angry_intense:
+    "Speak with sharp, intense genuine anger and frustration—tense forceful delivery, sharp audible exhales, urgent firm emphasis, and heightened emotional edge",
+  surprised_gasp:
+    "Speak with sudden genuine astonishment—quick audible gasp, lifted expressive pitch, spontaneous breathless reaction, and lively disbelief",
+  whisper_secret:
+    "Speak in a close-mic, airy, breathy whisper as if sharing a secret right beside the listener—soft delicate consonants, gentle audible breathiness, and hushed intimacy",
+  empathetic_comfort:
+    "Speak with deep tenderness, gentle compassion, and soothing reassurance as if comforting a close friend in distress—soft warm breaths and heartfelt caring cadence",
+};
+
+const BREATH_DIRECTIONS: Record<string, string> = {
+  subtle:
+    "Include light, subtle natural breathing between sentences so speech sounds organic.",
+  natural:
+    "Include realistic, clearly audible human breathing—soft inhales before phrases, natural breath transitions, and micro-pauses just like a real person talking.",
+  expressive:
+    "Make human breath sounds vivid and emotionally expressive—audible inhales, sighs, breath catches, vocal airiness, and realistic throat/breath texture like intimate live conversation.",
+};
+
+function normalizeVocalTagsForGeminiTts(input: string): string {
+  // Gemini 3.8 TTS supports <breath>, <laugh>, <gasp>; map <sigh>/<sob>/<cry> to <breath> so tags never get read aloud literally
+  return input
+    .replace(/<(?:sigh|sob|cry)>/gi, "<breath>")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 function pickPrebuiltVoice(
   gender?: string,
   preset?: string,
@@ -64,8 +100,18 @@ function buildConversationalStyle(params: {
   persona?: string;
   conversationalMode?: boolean;
   mood?: string;
+  emotion?: string;
+  breathLevel?: string;
 }): string {
   const parts: string[] = [];
+  if (params.emotion && EMOTION_DIRECTIONS[params.emotion]) {
+    parts.push(EMOTION_DIRECTIONS[params.emotion]);
+  }
+  if (params.breathLevel && BREATH_DIRECTIONS[params.breathLevel]) {
+    parts.push(BREATH_DIRECTIONS[params.breathLevel]);
+  } else if (params.conversationalMode !== false) {
+    parts.push(BREATH_DIRECTIONS.natural);
+  }
   if (params.persona && params.persona.trim()) {
     parts.push(params.persona.trim());
   }
@@ -77,10 +123,10 @@ function buildConversationalStyle(params: {
   }
   if (params.conversationalMode !== false) {
     parts.push(
-      "Speak natural Cambodian Khmer with genuine human warmth, expressive melodic intonation (ទឹកដម), relaxed everyday pacing, natural micro-pauses between clauses, and soft lifelike breathing like real people conversing face-to-face—never robotic or monotone."
+      "Speak authentic Cambodian Khmer with lifelike human intonation (ទឹកដម), natural emotional dynamics, and real conversational cadence—never robotic or monotone."
     );
   }
-  return parts.join(". ").slice(0, 650);
+  return parts.join(". ").slice(0, 900);
 }
 
 function extractApiError(lastError: unknown): { message: string; statusCode: number } {
@@ -175,6 +221,8 @@ async function createApp() {
       persona,
       prebuiltVoice,
       conversationalMode = true,
+      emotion = "natural",
+      breathLevel = "natural",
     } = req.body ?? {};
 
     if (typeof text !== "string" || !text.trim()) {
@@ -182,7 +230,7 @@ async function createApp() {
       return;
     }
 
-    const trimmedText = text.trim().slice(0, 1800);
+    const trimmedText = normalizeVocalTagsForGeminiTts(text.trim().slice(0, 1800));
     const voiceName = pickPrebuiltVoice(
       typeof gender === "string" ? gender : undefined,
       typeof preset === "string" ? preset : undefined,
@@ -192,6 +240,8 @@ async function createApp() {
       style: typeof style === "string" ? style : undefined,
       persona: typeof persona === "string" ? persona : undefined,
       conversationalMode: Boolean(conversationalMode),
+      emotion: typeof emotion === "string" ? emotion : "natural",
+      breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
     });
 
     const attempts: Array<{ model: string; delayMs: number }> = [
@@ -273,7 +323,7 @@ async function createApp() {
       return;
     }
 
-    const { speakerA, speakerB, turns, mood } = req.body ?? {};
+    const { speakerA, speakerB, turns, mood, breathLevel = "natural" } = req.body ?? {};
     if (!Array.isArray(turns) || turns.length === 0) {
       res.status(400).json({ error: "At least one dialogue turn is required." });
       return;
@@ -304,30 +354,26 @@ async function createApp() {
       voiceB = pickContrastingVoice(voiceA, speakerB?.gender);
     }
 
-    const styleA = buildConversationalStyle({
-      persona: speakerA?.persona,
-      style: speakerA?.style,
-      mood: typeof mood === "string" ? mood : undefined,
-      conversationalMode: true,
-    });
-    const styleB = buildConversationalStyle({
-      persona: speakerB?.persona,
-      style: speakerB?.style,
-      mood: typeof mood === "string" ? mood : undefined,
-      conversationalMode: true,
-    });
-
     const parts = turns
       .filter((t: { text?: unknown }) => typeof t?.text === "string" && t.text.trim())
       .slice(0, 16)
-      .map((turn: { speakerKey?: string; text: string }) => {
+      .map((turn: { speakerKey?: string; text: string; emotion?: string }) => {
         const isA = turn.speakerKey !== "B";
         const speakerLabel = isA ? nameA : nameB;
+        const speakerObj = isA ? speakerA : speakerB;
+        const turnStyle = buildConversationalStyle({
+          persona: speakerObj?.persona,
+          style: speakerObj?.style,
+          mood: typeof mood === "string" ? mood : undefined,
+          emotion: typeof turn.emotion === "string" ? turn.emotion : "natural",
+          breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
+          conversationalMode: true,
+        });
         return {
-          text: `${speakerLabel}: ${turn.text.trim().slice(0, 500)}`,
+          text: `${speakerLabel}: ${normalizeVocalTagsForGeminiTts(turn.text.trim().slice(0, 500))}`,
           speechMetadata: {
             speaker: speakerLabel,
-            style: isA ? styleA : styleB,
+            style: turnStyle,
           },
         };
       });
@@ -416,18 +462,26 @@ async function createApp() {
       return;
     }
 
-    const { text, mode = "single", speakerAName = "Sota", speakerBName = "Sophon" } =
-      req.body ?? {};
+    const {
+      text,
+      mode = "single",
+      speakerAName = "Sota",
+      speakerBName = "Sophon",
+      emotion = "natural",
+    } = req.body ?? {};
     if (typeof text !== "string" || !text.trim()) {
       res.status(400).json({ error: "Input text is required." });
       return;
     }
 
+    const emotionHint =
+      EMOTION_DIRECTIONS[emotion] ?? EMOTION_DIRECTIONS.natural;
+
     try {
       if (mode === "dialogue") {
         const response = await ai.models.generateContent({
           model: "gemini-4-hydrogen",
-          contents: `Convert this Khmer topic or script into a natural, warm, lifelike 2-person spoken Cambodian conversation between ${speakerAName} (Speaker A) and ${speakerBName} (Speaker B). Use authentic everyday spoken Khmer words and gentle particles (like ចាស, បាទ, ណា៎, អូ៎, ហ្នឹងហើយ, មែនតើ!), convert numbers into Khmer words, and place occasional natural <breath> or <laugh> cues where humans naturally pause or chuckle. Keep it to 4 to 6 short natural turns.\n\nInput:\n${text.trim().slice(0, 1500)}`,
+          contents: `Convert this Khmer topic or script into a natural, deeply expressive 2-person spoken Cambodian conversation between ${speakerAName} (Speaker A) and ${speakerBName} (Speaker B). Target emotional tone: ${emotionHint}. Use authentic everyday spoken Cambodian Khmer phrasing and particles (ចាស, បាទ, ណា៎, អូ៎, ហ្នឹងហើយ, ហ៊ឹម..., អូយ!), convert numbers into Khmer words, and weave realistic breath/vocal cues (<breath>, <laugh>, <gasp>) where humans naturally breathe, laugh, gasp, or catch their breath. Return 4 to 6 natural turns and specify each turn's emotion from: natural, happy_laugh, sad_tearful, crying_sobbing, angry_intense, surprised_gasp, whisper_secret, empathetic_comfort.\n\nInput:\n${text.trim().slice(0, 1500)}`,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: "application/json",
@@ -443,9 +497,13 @@ async function createApp() {
                         type: Type.STRING,
                         description: "Either 'A' or 'B'",
                       },
+                      emotion: {
+                        type: Type.STRING,
+                        description: "Emotion key for this turn",
+                      },
                       text: {
                         type: Type.STRING,
-                        description: "Natural spoken Khmer dialogue line",
+                        description: "Natural spoken Khmer dialogue line with breath/laugh/gasp cues",
                       },
                     },
                   },
@@ -462,7 +520,7 @@ async function createApp() {
 
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
-        contents: `Rewrite this Khmer text so it sounds warm, natural, expressive, and genuinely conversational—like a Cambodian person speaking face-to-face to a friend or listener (មានទឹកដម ដូចមនុស្សនិយាយគ្នាពិតៗ). Preserve the exact meaning, use natural spoken Cambodian phrasing and gentle particles (ចាស/បាទ, ណា៎, អូ៎) only where fitting, write numbers in Khmer words, and include 1-2 natural <breath> or "..." pauses for realistic human cadence. Return ONLY the rewritten Khmer text.\n\nInput:\n${text.trim().slice(0, 1500)}`,
+        contents: `Rewrite this Khmer text so it sounds like a real human speaking naturally with genuine emotion and audible breathing. Target emotional delivery: ${emotionHint}. Use natural spoken Cambodian phrasing and particles (ចាស/បាទ, ណា៎, អូ៎, ហ៊ឹម...) where fitting, write numbers in Khmer words, and include 1-3 realistic vocal/breath cues (<breath>, <laugh>, <gasp>, or "..." pauses) matching the emotion. Return ONLY the rewritten Khmer text.\n\nInput:\n${text.trim().slice(0, 1500)}`,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },

@@ -1,12 +1,15 @@
 import {
   VOICE_PRESETS,
   type ApsaraVoice,
+  type BreathLevel,
+  type EmotionKey,
   type PresetKey,
 } from "../data/unifiedCatalog";
 
 export interface DialogueTurn {
   id: string;
   speakerKey: "A" | "B";
+  emotion?: EmotionKey;
   text: string;
 }
 
@@ -14,6 +17,8 @@ export async function synthesizeKhmerPreview(params: {
   text: string;
   voice?: ApsaraVoice;
   preset?: PresetKey;
+  emotion?: EmotionKey;
+  breathLevel?: BreathLevel;
   styleOverride?: string;
   conversationalMode?: boolean;
 }): Promise<{ url: string; blob: Blob }> {
@@ -29,6 +34,8 @@ export async function synthesizeKhmerPreview(params: {
       voiceName: params.voice?.name,
       gender: params.voice?.gender ?? "female",
       preset: effectivePreset,
+      emotion: params.emotion ?? "natural",
+      breathLevel: params.breathLevel ?? "natural",
       style: params.styleOverride ?? presetObj?.style,
       persona: params.voice?.conversationalPersona,
       prebuiltVoice: params.voice?.prebuiltVoice,
@@ -64,6 +71,7 @@ export async function synthesizeKhmerDialogue(params: {
   speakerB: ApsaraVoice;
   presetA?: PresetKey;
   presetB?: PresetKey;
+  breathLevel?: BreathLevel;
   turns: DialogueTurn[];
   mood?: string;
 }): Promise<{ url: string; blob: Blob }> {
@@ -90,8 +98,10 @@ export async function synthesizeKhmerDialogue(params: {
         persona: params.speakerB.conversationalPersona,
         prebuiltVoice: params.speakerB.prebuiltVoice,
       },
+      breathLevel: params.breathLevel ?? "natural",
       turns: params.turns.map((t) => ({
         speakerKey: t.speakerKey,
+        emotion: t.emotion ?? "natural",
         text: t.text,
       })),
       mood: params.mood,
@@ -126,9 +136,10 @@ export async function conversationalizeKhmerText(params: {
   mode: "single" | "dialogue";
   speakerAName?: string;
   speakerBName?: string;
+  emotion?: EmotionKey;
 }): Promise<{
   text?: string;
-  turns?: Array<{ speakerKey: "A" | "B"; text: string }>;
+  turns?: Array<{ speakerKey: "A" | "B"; emotion?: EmotionKey; text: string }>;
 }> {
   const res = await fetch("/api/khmer/conversationalize", {
     method: "POST",

@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { ArrowRight, Check, Copy, Download, Loader2, Sparkles, Split, Volume2, Wand2 } from "lucide-react";
 import {
+  EMOTION_MODES,
   VOICE_PRESETS,
   type ApsaraVoice,
+  type BreathLevel,
+  type EmotionKey,
   type PresetKey,
 } from "../data/unifiedCatalog";
 import {
@@ -51,6 +54,8 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
   const [maxChars, setMaxChars] = useState(180);
   const [selectedVoiceName, setSelectedVoiceName] = useState("Sophon");
   const [selectedPreset, setSelectedPreset] = useState<PresetKey>("storyteller");
+  const [selectedEmotion, setSelectedEmotion] = useState<EmotionKey>("natural");
+  const [breathLevel, setBreathLevel] = useState<BreathLevel>("natural");
   const [copiedBatch, setCopiedBatch] = useState(false);
   const [loadingChunkIdx, setLoadingChunkIdx] = useState<number | null>(null);
   const [chunkAudioUrl, setChunkAudioUrl] = useState<string | null>(null);
@@ -81,10 +86,12 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
       text,
       voice: selectedVoiceName,
       preset: selectedPreset,
+      emotion: selectedEmotion,
+      breath_level: breathLevel,
       clone_mode: "continuation",
     }));
     return JSON.stringify(items, null, 2);
-  }, [chunks, selectedVoiceName, selectedPreset]);
+  }, [chunks, selectedVoiceName, selectedPreset, selectedEmotion, breathLevel]);
 
   const handleApplyNormalization = () => {
     setRawText(normalizedText);
@@ -115,6 +122,7 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
         text: rawText.trim(),
         mode: "single",
         speakerAName: selectedVoiceName,
+        emotion: selectedEmotion,
       });
       if (res.text) setRawText(res.text);
     } catch (err) {
@@ -135,6 +143,8 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
         text: normalizeKhmerText(chunkText),
         voice: voiceObj,
         preset: selectedPreset,
+        emotion: selectedEmotion,
+        breathLevel,
         conversationalMode: true,
       });
       if (chunkAudioUrl) URL.revokeObjectURL(chunkAudioUrl);
@@ -231,7 +241,7 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
           </p>
         </div>
 
-        {/* Voice + Preset Assignment */}
+        {/* Voice + Preset + Emotion Assignment */}
         <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
@@ -261,9 +271,43 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
             >
               {(Object.keys(VOICE_PRESETS) as PresetKey[]).map((key) => (
                 <option key={key} value={key}>
-                  {VOICE_PRESETS[key].label} ({VOICE_PRESETS[key].khmerLabel})
+                  {VOICE_PRESETS[key].khmerLabel} ({VOICE_PRESETS[key].label})
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Emotion (អារម្មណ៍សម្តែង)
+            </label>
+            <select
+              value={selectedEmotion}
+              onChange={(e) => setSelectedEmotion(e.target.value as EmotionKey)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              style={{ fontFamily: "var(--font-khmer)" }}
+            >
+              {(Object.keys(EMOTION_MODES) as EmotionKey[]).map((ek) => (
+                <option key={ek} value={ek}>
+                  {EMOTION_MODES[ek].khmerLabel} ({EMOTION_MODES[ek].label})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Breathiness (ខ្យល់ដង្ហើម)
+            </label>
+            <select
+              value={breathLevel}
+              onChange={(e) => setBreathLevel(e.target.value as BreathLevel)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              style={{ fontFamily: "var(--font-khmer)" }}
+            >
+              <option value="subtle">តិចៗ (Subtle)</option>
+              <option value="natural">ធម្មជាតិ (Natural)</option>
+              <option value="expressive">ច្បាស់មានអារម្មណ៍ (Expressive)</option>
             </select>
           </div>
         </div>

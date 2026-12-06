@@ -13,8 +13,11 @@ import {
   Volume2,
 } from "lucide-react";
 import {
+  EMOTION_MODES,
   VOICE_PRESETS,
   type ApsaraVoice,
+  type BreathLevel,
+  type EmotionKey,
   type PresetKey,
 } from "../data/unifiedCatalog";
 import { normalizeKhmerText } from "../utils/khmerUtils";
@@ -50,8 +53,10 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
   );
   const [device, setDevice] = useState<"auto" | "cuda" | "cpu">("auto");
   const [conversationalMode, setConversationalMode] = useState(true);
+  const [activeEmotion, setActiveEmotion] = useState<EmotionKey>("natural");
+  const [breathLevel, setBreathLevel] = useState<BreathLevel>("natural");
   const [testText, setTestText] = useState(
-    "អូ៎ សួស្តីអ្នកទាំងអស់គ្នា! <breath> ថ្ងៃនេះយើងមកសាកល្បងសំឡេងគំរូ Apsara ទាំងម្ភៃបីសំឡេង និង VoxCPM2 ដែលអាចនិយាយភាសាខ្មែរមានទឹកដម ដូចមនុស្សជជែកគ្នាពិតៗណា៎!"
+    "អូ៎ សួស្តីអ្នកទាំងអស់គ្នា! <breath> ថ្ងៃនេះយើងមកសាកល្បងសំឡេងគំរូ Apsara ទាំងម្ភៃបីសំឡេង និង VoxCPM2 ដែលអាចសើច យំ ខឹង និងមានខ្យល់ដង្ហើមដូចមនុស្សជជែកគ្នាពិតៗណា៎!"
   );
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
@@ -105,10 +110,12 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
     if (!activeVoice) return "";
     const safeText = testText.replace(/"/g, '\\"');
     const safeRef = activeVoice.refText.replace(/"/g, '\\"');
+    const emotionObj = EMOTION_MODES[activeEmotion];
     const convFlag = conversationalMode ? " \\\n  --conversational" : "";
+    const emotionFlags = ` \\\n  --emotion "${activeEmotion}" \\\n  --breath-level "${breathLevel}"`;
     const combinedStyle = conversationalMode
-      ? `${activeVoice.conversationalPersona}. ${presetObj.style}`
-      : presetObj.style;
+      ? `${emotionObj.voxcpmTag}, ${activeVoice.conversationalPersona}. ${presetObj.style}`
+      : `${emotionObj.voxcpmTag}, ${presetObj.style}`;
 
     if (cloneMode === "gguf") {
       return [
@@ -117,7 +124,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         `  --baselm .\\models\\voxcpm2-gguf\\VoxCPM2-BaseLM-Q8_0.gguf \\`,
         `  --acoustic .\\models\\voxcpm2-gguf\\VoxCPM2-Acoustic-F16.gguf \\`,
         `  --prompt "(${combinedStyle}) ${safeText}" \\`,
-        `  --output "gguf_${activeVoice.name.toLowerCase()}.wav"`,
+        `  --output "gguf_${activeVoice.name.toLowerCase()}_${activeEmotion}.wav"`,
       ].join("\n");
     }
 
@@ -126,11 +133,11 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         `python scripts/khmer_tts.py \\`,
         `  --voice "${activeVoice.name}" \\`,
         `  --clone-mode style_only \\`,
-        `  --preset "${activePreset}"${convFlag} \\`,
+        `  --preset "${activePreset}"${emotionFlags}${convFlag} \\`,
         `  --model "${modelId}" \\`,
         `  --device ${device}${device === "cpu" ? " --no-optimize" : ""} \\`,
         `  --text "${safeText}" \\`,
-        `  --output "style_${activeVoice.name.toLowerCase()}.wav"`,
+        `  --output "style_${activeVoice.name.toLowerCase()}_${activeEmotion}.wav"`,
       ].join("\n");
     }
 
@@ -139,12 +146,12 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         `python scripts/khmer_tts.py \\`,
         `  --voice "${activeVoice.name}" \\`,
         `  --clone-mode zeroshot \\`,
-        `  --preset "${activePreset}"${convFlag} \\`,
+        `  --preset "${activePreset}"${emotionFlags}${convFlag} \\`,
         `  --model "${modelId}" \\`,
         `  --device ${device}${device === "cpu" ? " --no-optimize" : ""} \\`,
         `  --reference-wav "voices/${activeVoice.filePath}" \\`,
         `  --text "${safeText}" \\`,
-        `  --output "cloned_${activeVoice.name.toLowerCase()}.wav"`,
+        `  --output "cloned_${activeVoice.name.toLowerCase()}_${activeEmotion}.wav"`,
       ].join("\n");
     }
 
@@ -152,15 +159,15 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
       `python scripts/khmer_tts.py \\`,
       `  --voice "${activeVoice.name}" \\`,
       `  --clone-mode continuation \\`,
-      `  --preset "${activePreset}"${convFlag} \\`,
+      `  --preset "${activePreset}"${emotionFlags}${convFlag} \\`,
       `  --model "${modelId}" \\`,
       `  --device ${device}${device === "cpu" ? " --no-optimize" : ""} \\`,
       `  --prompt-wav "voices/${activeVoice.filePath}" \\`,
       `  --prompt-text "${safeRef}" \\`,
       `  --text "${safeText}" \\`,
-      `  --output "cloned_${activeVoice.name.toLowerCase()}.wav"`,
+      `  --output "cloned_${activeVoice.name.toLowerCase()}_${activeEmotion}.wav"`,
     ].join("\n");
-  }, [activeVoice, cloneMode, modelId, device, presetObj, activePreset, testText, conversationalMode]);
+  }, [activeVoice, cloneMode, modelId, device, presetObj, activePreset, activeEmotion, breathLevel, testText, conversationalMode]);
 
   const handleCopyCommand = async () => {
     await navigator.clipboard.writeText(cliCommand);
@@ -282,14 +289,16 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         text: clean,
         voice: activeVoice,
         preset: activePreset,
+        emotion: activeEmotion,
+        breathLevel,
         conversationalMode,
       });
       if (previewAudioUrl && previewAudioUrl.startsWith("blob:")) {
         URL.revokeObjectURL(previewAudioUrl);
       }
       setPreviewAudioUrl(url);
-      setPreviewTitle(`${activeVoice.name} · ${label}${conversationalMode ? " · ទឹកដមសន្ទនា" : ""}`);
-      setPreviewDownloadName(`preview_${activeVoice.name.toLowerCase()}.wav`);
+      setPreviewTitle(`${activeVoice.name} · ${EMOTION_MODES[activeEmotion].khmerLabel} · ${label}`);
+      setPreviewDownloadName(`preview_${activeVoice.name.toLowerCase()}_${activeEmotion}.wav`);
     } catch (err) {
       setAudioNotice(
         err instanceof Error ? err.message : "Failed to synthesize Khmer preview."
@@ -682,6 +691,41 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                     </div>
                   </div>
                 )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Emotion (អារម្មណ៍សម្តែង)
+                    </label>
+                    <select
+                      value={activeEmotion}
+                      onChange={(e) => setActiveEmotion(e.target.value as EmotionKey)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                      style={{ fontFamily: "var(--font-khmer)" }}
+                    >
+                      {(Object.keys(EMOTION_MODES) as EmotionKey[]).map((ek) => (
+                        <option key={ek} value={ek}>
+                          {EMOTION_MODES[ek].khmerLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Breathiness (ខ្យល់ដង្ហើម)
+                    </label>
+                    <select
+                      value={breathLevel}
+                      onChange={(e) => setBreathLevel(e.target.value as BreathLevel)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                      style={{ fontFamily: "var(--font-khmer)" }}
+                    >
+                      <option value="subtle">តិចៗ (Subtle)</option>
+                      <option value="natural">ធម្មជាតិ (Natural)</option>
+                      <option value="expressive">ច្បាស់មានអារម្មណ៍ (Expressive)</option>
+                    </select>
+                  </div>
+                </div>
               </div>
             </div>
 

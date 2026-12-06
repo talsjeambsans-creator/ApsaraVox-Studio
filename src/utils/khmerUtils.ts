@@ -184,7 +184,7 @@ export function splitKhmerSentences(text: string, maxChars = 180): string[] {
 
 export function stripSpeechCueTags(text: string): string {
   return text
-    .replace(/<(?:breath|laugh|gasp|sigh)>/gi, "")
+    .replace(/<(?:breath|laugh|gasp|sigh|cry|sob)>/gi, "")
     .replace(/\|[^|]+\|/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
