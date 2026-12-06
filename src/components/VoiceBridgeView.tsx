@@ -49,8 +49,9 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
     "ravuthz/VoxCPM2-khmer"
   );
   const [device, setDevice] = useState<"auto" | "cuda" | "cpu">("auto");
+  const [conversationalMode, setConversationalMode] = useState(true);
   const [testText, setTestText] = useState(
-    "សួស្តីអ្នកទាំងអស់គ្នា! នេះគឺជាការបញ្ចូលគ្នារវាងសំឡេងគំរូ Apsara ទាំងម្ភៃបីសំឡេង និង VoxCPM2 លើកុំព្យូទ័រផ្ទាល់ ដោយមិនប្រើ API Key។"
+    "អូ៎ សួស្តីអ្នកទាំងអស់គ្នា! <breath> ថ្ងៃនេះយើងមកសាកល្បងសំឡេងគំរូ Apsara ទាំងម្ភៃបីសំឡេង និង VoxCPM2 ដែលអាចនិយាយភាសាខ្មែរមានទឹកដម ដូចមនុស្សជជែកគ្នាពិតៗណា៎!"
   );
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [copiedRef, setCopiedRef] = useState(false);
@@ -104,6 +105,10 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
     if (!activeVoice) return "";
     const safeText = testText.replace(/"/g, '\\"');
     const safeRef = activeVoice.refText.replace(/"/g, '\\"');
+    const convFlag = conversationalMode ? " \\\n  --conversational" : "";
+    const combinedStyle = conversationalMode
+      ? `${activeVoice.conversationalPersona}. ${presetObj.style}`
+      : presetObj.style;
 
     if (cloneMode === "gguf") {
       return [
@@ -111,7 +116,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         `.\\build\\bin\\Release\\voxcpm2-cli \\`,
         `  --baselm .\\models\\voxcpm2-gguf\\VoxCPM2-BaseLM-Q8_0.gguf \\`,
         `  --acoustic .\\models\\voxcpm2-gguf\\VoxCPM2-Acoustic-F16.gguf \\`,
-        `  --prompt "(${presetObj.style}) ${safeText}" \\`,
+        `  --prompt "(${combinedStyle}) ${safeText}" \\`,
         `  --output "gguf_${activeVoice.name.toLowerCase()}.wav"`,
       ].join("\n");
     }
@@ -121,7 +126,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         `python scripts/khmer_tts.py \\`,
         `  --voice "${activeVoice.name}" \\`,
         `  --clone-mode style_only \\`,
-        `  --preset "${activePreset}" \\`,
+        `  --preset "${activePreset}"${convFlag} \\`,
         `  --model "${modelId}" \\`,
         `  --device ${device}${device === "cpu" ? " --no-optimize" : ""} \\`,
         `  --text "${safeText}" \\`,
@@ -134,7 +139,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         `python scripts/khmer_tts.py \\`,
         `  --voice "${activeVoice.name}" \\`,
         `  --clone-mode zeroshot \\`,
-        `  --preset "${activePreset}" \\`,
+        `  --preset "${activePreset}"${convFlag} \\`,
         `  --model "${modelId}" \\`,
         `  --device ${device}${device === "cpu" ? " --no-optimize" : ""} \\`,
         `  --reference-wav "voices/${activeVoice.filePath}" \\`,
@@ -147,7 +152,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
       `python scripts/khmer_tts.py \\`,
       `  --voice "${activeVoice.name}" \\`,
       `  --clone-mode continuation \\`,
-      `  --preset "${activePreset}" \\`,
+      `  --preset "${activePreset}"${convFlag} \\`,
       `  --model "${modelId}" \\`,
       `  --device ${device}${device === "cpu" ? " --no-optimize" : ""} \\`,
       `  --prompt-wav "voices/${activeVoice.filePath}" \\`,
@@ -155,7 +160,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
       `  --text "${safeText}" \\`,
       `  --output "cloned_${activeVoice.name.toLowerCase()}.wav"`,
     ].join("\n");
-  }, [activeVoice, cloneMode, modelId, device, presetObj, activePreset, testText]);
+  }, [activeVoice, cloneMode, modelId, device, presetObj, activePreset, testText, conversationalMode]);
 
   const handleCopyCommand = async () => {
     await navigator.clipboard.writeText(cliCommand);
@@ -277,12 +282,13 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
         text: clean,
         voice: activeVoice,
         preset: activePreset,
+        conversationalMode,
       });
       if (previewAudioUrl && previewAudioUrl.startsWith("blob:")) {
         URL.revokeObjectURL(previewAudioUrl);
       }
       setPreviewAudioUrl(url);
-      setPreviewTitle(`Browser Preview (${activeVoice.gender}) · ${label}`);
+      setPreviewTitle(`${activeVoice.name} · ${label}${conversationalMode ? " · ទឹកដមសន្ទនា" : ""}`);
       setPreviewDownloadName(`preview_${activeVoice.name.toLowerCase()}.wav`);
     } catch (err) {
       setAudioNotice(
@@ -458,9 +464,8 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                           #{voice.id}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5 truncate">
-                        {voice.language} · {voice.gender === "female" ? "Female" : "Male"} ·{" "}
-                        {voice.format.toUpperCase()} · {VOICE_PRESETS[voice.recommendedPreset].label}
+                      <div className="text-xs text-slate-500 mt-0.5 truncate" style={{ fontFamily: "var(--font-khmer)" }}>
+                        {voice.khmerRole} · {voice.format.toUpperCase()}
                       </div>
                     </div>
                   </div>
@@ -490,9 +495,17 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                 {activeVoice.gender === "female" ? "Female" : "Male"} ·{" "}
                 voices/{activeVoice.filePath}
               </div>
-              <h2 className="text-xl font-bold text-slate-900 mt-1">
-                {activeVoice.name}
-              </h2>
+              <div className="flex flex-wrap items-baseline gap-2.5 mt-1">
+                <h2 className="text-xl font-bold text-slate-900">
+                  {activeVoice.name}
+                </h2>
+                <span className="text-xs font-medium text-blue-800" style={{ fontFamily: "var(--font-khmer)" }}>
+                  {activeVoice.khmerRole}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                {activeVoice.conversationalPersona}
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -573,7 +586,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                  VoxCPM2 Style Preset
+                  VoxCPM2 Conversational Preset (4 Presets)
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(Object.keys(VOICE_PRESETS) as PresetKey[]).map((key) => {
@@ -590,9 +603,11 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                             : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                         }`}
                       >
-                        <div className="truncate">{p.label}</div>
+                        <div className="truncate" style={{ fontFamily: "var(--font-khmer)" }}>
+                          {p.khmerLabel}
+                        </div>
                         <div className="text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
-                          CFG {p.cfg_value.toFixed(1)} · {p.inference_timesteps} steps
+                          {p.label} · CFG {p.cfg_value.toFixed(2)} · {p.inference_timesteps} steps
                         </div>
                       </button>
                     );
@@ -670,15 +685,34 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
               </div>
             </div>
 
-            {/* Test Script Input + Instant Khmer Audio Preview */}
+            {/* Test Script Input + Instant Conversational Khmer Audio Preview */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-medium text-slate-600">
                   Target Khmer / English Synthesis Text
                 </label>
-                <span className="text-xs text-slate-400 tabular-nums">
-                  {testText.length} chars
-                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setTestText(activeVoice.conversationalSample)}
+                    className="text-xs font-medium text-blue-700 hover:underline"
+                    style={{ fontFamily: "var(--font-khmer)" }}
+                  >
+                    Load ឃ្លាសន្ទនា {activeVoice.name}
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={conversationalMode}
+                      onChange={(e) => setConversationalMode(e.target.checked)}
+                      className="accent-blue-700"
+                    />
+                    ទឹកដមសន្ទនា
+                  </label>
+                  <span className="text-xs text-slate-400 tabular-nums">
+                    {testText.length} chars
+                  </span>
+                </div>
               </div>
               <textarea
                 rows={3}

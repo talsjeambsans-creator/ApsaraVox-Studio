@@ -182,6 +182,14 @@ export function splitKhmerSentences(text: string, maxChars = 180): string[] {
   return chunks;
 }
 
+export function stripSpeechCueTags(text: string): string {
+  return text
+    .replace(/<(?:breath|laugh|gasp|sigh)>/gi, "")
+    .replace(/\|[^|]+\|/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function formatSrtTime(seconds: number): string {
   const totalMs = Math.max(0, Math.round(seconds * 1000));
   const hours = Math.floor(totalMs / 3_600_000);
@@ -194,7 +202,7 @@ export function formatSrtTime(seconds: number): string {
 }
 
 export function estimateSpeechDurationSec(text: string): number {
-  const clean = text.trim();
+  const clean = stripSpeechCueTags(text);
   if (!clean) return 1.0;
   const hasKhmer = /[\u1780-\u17FF]/.test(clean);
   const charsPerSec = hasKhmer ? 13.5 : 15.0;
@@ -206,12 +214,13 @@ export function buildSrtFromScenes(scenes: StoryboardScene[]): string {
   const blocks: string[] = [];
 
   scenes.forEach((scene, idx) => {
-    const audioDur = scene.measuredDurationSec ?? estimateSpeechDurationSec(scene.text);
+    const cleanText = stripSpeechCueTags(scene.text);
+    const audioDur = scene.measuredDurationSec ?? estimateSpeechDurationSec(cleanText);
     const pauseSec = Math.max(0, Number(scene.pause_ms || 0)) / 1000;
     const start = cursor;
     const end = cursor + audioDur;
     blocks.push(
-      `${idx + 1}\n${formatSrtTime(start)} --> ${formatSrtTime(end)}\n${scene.text.trim()}`
+      `${idx + 1}\n${formatSrtTime(start)} --> ${formatSrtTime(end)}\n${cleanText}`
     );
     cursor += audioDur + pauseSec;
   });

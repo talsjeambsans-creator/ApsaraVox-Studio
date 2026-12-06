@@ -12,8 +12,8 @@ export function generateUnifiedManifestJson(
   presets: Record<string, VoicePreset> = VOICE_PRESETS
 ): string {
   const payload = {
-    name: "ApsaraVox Zero-API Unified Voice & Preset Manifest",
-    mode: "local-voxcpm2-voice-cloning",
+    name: "ApsaraVox Zero-API Conversational Khmer Voice & Preset Manifest",
+    mode: "local-voxcpm2-conversational-cloning",
     apiKeyRequired: false,
     voxcpm2DefaultModel: "ravuthz/VoxCPM2-khmer",
     voxcpm2BaseModel: "openbmb/VoxCPM2",
@@ -30,6 +30,9 @@ export function generateUnifiedManifestJson(
       filePath: v.filePath,
       refText: v.refText,
       recommendedPreset: v.recommendedPreset,
+      khmerRole: v.khmerRole,
+      conversationalPersona: v.conversationalPersona,
+      conversationalSample: v.conversationalSample,
     })),
   };
   return JSON.stringify(payload, null, 2);
@@ -45,6 +48,8 @@ export function generateUnifiedVoicesCsv(voices: ApsaraVoice[]): string {
     "format",
     "filename",
     "recommended_preset",
+    "khmer_role",
+    "conversational_persona",
     "ref_text",
   ];
   const rows = voices.map((v) =>
@@ -57,6 +62,8 @@ export function generateUnifiedVoicesCsv(voices: ApsaraVoice[]): string {
       v.format,
       v.filePath,
       v.recommendedPreset,
+      v.khmerRole.replace(/"/g, '""'),
+      v.conversationalPersona.replace(/"/g, '""'),
       v.refText.replace(/"/g, '""'),
     ]
       .map((cell) => `"${cell}"`)
@@ -66,7 +73,7 @@ export function generateUnifiedVoicesCsv(voices: ApsaraVoice[]): string {
 }
 
 export function generateUnifiedKhmerTtsPy(): string {
-  return `"""Zero-API-Key Khmer TTS & Voice Cloning Engine (VoxCPM2 48 kHz + 23 Apsara Voice Profiles)."""
+  return `"""Zero-API-Key Conversational Khmer TTS & Voice Cloning Engine (VoxCPM2 48 kHz + 23 Apsara Profiles)."""
 
 from __future__ import annotations
 
@@ -101,8 +108,16 @@ def find_voice_entry(manifest: dict[str, Any], voice_name: str | None) -> dict[s
     return None
 
 
-def split_khmer_sentences(text: str, max_chars: int = 180) -> list[str]:
-    """Split Khmer/multilingual text into natural chunks on sentence boundaries."""
+def prepare_conversational_khmer(text: str) -> str:
+    """Convert screenplay cue tags into natural prosody pauses for VoxCPM2."""
+    cleaned = re.sub(r"<(?:breath|sigh)>", " ... ", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<(?:laugh|gasp)>", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\\|[^|]+\\|", "", cleaned)
+    return re.sub(r"\\s{2,}", " ", cleaned).strip()
+
+
+def split_khmer_sentences(text: str, max_chars: int = 160) -> list[str]:
+    """Split Khmer/multilingual text into natural conversational breath clauses."""
     cleaned = re.sub(r"\\r\\n?", "\\n", text).strip()
     if not cleaned:
         return []
@@ -148,7 +163,7 @@ def split_khmer_sentences(text: str, max_chars: int = 180) -> list[str]:
     return chunks
 
 
-def trim_silence(audio: np.ndarray, sample_rate: int, threshold: float = 0.008, pad_ms: int = 60) -> np.ndarray:
+def trim_silence(audio: np.ndarray, sample_rate: int, threshold: float = 0.006, pad_ms: int = 45) -> np.ndarray:
     if audio.size == 0:
         return audio
     mask = np.abs(audio) > threshold
@@ -157,6 +172,18 @@ def trim_silence(audio: np.ndarray, sample_rate: int, threshold: float = 0.008, 
     indices = np.where(mask)[0]
     pad = int(sample_rate * (pad_ms / 1000.0))
     return audio[max(0, int(indices[0]) - pad) : min(audio.shape[0], int(indices[-1]) + pad + 1)]
+
+
+def apply_edge_fade(audio: np.ndarray, sample_rate: int, fade_ms: int = 8) -> np.ndarray:
+    """Apply smooth 8 ms cosine edge fades so conversational turns connect seamlessly."""
+    fade_samples = min(int(sample_rate * (fade_ms / 1000.0)), audio.shape[0] // 4)
+    if fade_samples <= 1:
+        return audio
+    out = audio.copy()
+    ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_samples, dtype=np.float32)))
+    out[:fade_samples] *= ramp
+    out[-fade_samples:] *= ramp[::-1]
+    return out
 
 
 def load_voxcpm_model(
@@ -210,16 +237,17 @@ def synthesize_voxcpm_text(
     reference_wav: str | None = None,
     prompt_wav: str | None = None,
     prompt_text: str | None = None,
-    cfg_value: float = 2.0,
-    inference_timesteps: int = 10,
-    max_chars: int = 180,
-    sentence_pause_ms: int = 180,
+    cfg_value: float = 1.85,
+    inference_timesteps: int = 14,
+    max_chars: int = 160,
+    sentence_pause_ms: int = 135,
     do_trim: bool = True,
 ) -> tuple[np.ndarray, int]:
     sample_rate = getattr(getattr(model, "tts_model", None), "sample_rate", 48000)
-    chunks = split_khmer_sentences(text, max_chars=max_chars)
+    spoken_text = prepare_conversational_khmer(text)
+    chunks = split_khmer_sentences(spoken_text, max_chars=max_chars)
     if not chunks:
-        return np.zeros(int(sample_rate * 0.2), dtype=np.float32), sample_rate
+        return np.zeros(int(sample_rate * 0.15), dtype=np.float32), sample_rate
 
     silence = np.zeros(int(sample_rate * (sentence_pause_ms / 1000.0)), dtype=np.float32)
     segments: list[np.ndarray] = []
@@ -238,7 +266,10 @@ def synthesize_voxcpm_text(
             gen_kwargs["prompt_text"] = prompt_text
 
         wav = np.asarray(model.generate(**gen_kwargs), dtype=np.float32).squeeze()
-        segments.append(trim_silence(wav, sample_rate) if do_trim else wav)
+        if do_trim:
+            wav = trim_silence(wav, sample_rate)
+        wav = apply_edge_fade(wav, sample_rate)
+        segments.append(wav)
         if idx < len(chunks) - 1 and silence.size > 0:
             segments.append(silence)
 
@@ -251,6 +282,7 @@ def resolve_voice_and_style(
     ref_dir: Path,
     default_preset: str | None,
     default_voice: str | None,
+    conversational: bool = True,
     cli_ref_wav: str | None = None,
     cli_prompt_wav: str | None = None,
     cli_prompt_text: str | None = None,
@@ -262,16 +294,22 @@ def resolve_voice_and_style(
     preset_key = item.get("preset") or (voice_entry.get("recommendedPreset") if voice_entry else None) or default_preset
     preset = presets.get(preset_key or "", {})
 
-    style = item.get("style") if "style" in item else preset.get("style")
-    cfg_value = float(item.get("cfg_value") or preset.get("cfg_value", 2.0))
-    steps = int(item.get("inference_timesteps") or preset.get("inference_timesteps", 10))
+    base_style = item.get("style") if "style" in item else preset.get("style", "")
+    persona = voice_entry.get("conversationalPersona", "") if voice_entry else ""
+    if conversational and persona and base_style:
+        style = f"{persona}. {base_style}"
+    else:
+        style = base_style or persona or None
+
+    cfg_value = float(item.get("cfg_value") or preset.get("cfg_value", 1.85))
+    steps = int(item.get("inference_timesteps") or preset.get("inference_timesteps", 14))
+    pause_ms = int(item.get("pause_ms") or preset.get("sentence_pause_ms", 135))
 
     clone_mode = item.get("clone_mode", "continuation")
     prompt_wav = item.get("prompt_wav") or cli_prompt_wav
     prompt_text = item.get("prompt_text") or cli_prompt_text
     reference_wav = item.get("reference_wav") or cli_ref_wav
 
-    # Auto-wire Apsara voice sample + refText from unified_voices.json for local VoxCPM2 voice cloning (0 API key)
     if clone_mode != "style_only" and voice_entry and not (prompt_wav or reference_wav):
         candidate = ref_dir / voice_entry["filePath"]
         if candidate.exists():
@@ -282,7 +320,7 @@ def resolve_voice_and_style(
                 prompt_text = voice_entry["refText"]
         else:
             print(
-                f"[Style Fallback] Sample '{candidate}' not found locally; synthesizing with VoxCPM2 style preset '{preset_key}'.",
+                f"[Style Fallback] Sample '{candidate}' not found locally; synthesizing with conversational preset '{preset_key}'.",
                 file=sys.stderr,
             )
 
@@ -291,6 +329,7 @@ def resolve_voice_and_style(
         "style": style,
         "cfg_value": cfg_value,
         "inference_timesteps": steps,
+        "pause_ms": pause_ms,
         "prompt_wav": prompt_wav,
         "prompt_text": prompt_text,
         "reference_wav": reference_wav,
@@ -298,16 +337,18 @@ def resolve_voice_and_style(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="ApsaraVox Zero-API Khmer TTS (VoxCPM2 + 23 Apsara Voice Profiles)")
+    parser = argparse.ArgumentParser(description="ApsaraVox Zero-API Conversational Khmer TTS (VoxCPM2 + 23 Apsara Voices)")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--text", help="Khmer/multilingual text to speak")
     source.add_argument("--text-file", help="Path to UTF-8 text file")
-    source.add_argument("--batch-json", help="Batch JSON file")
+    source.add_argument("--batch-json", help="Batch JSON file (scenes or lines)")
+    source.add_argument("--dialogue-json", help="2-person dialogue JSON array [{voice, preset, text}, ...] merged into one WAV")
 
-    parser.add_argument("--voice", default="Sophon", help="Apsara voice profile name (e.g. Sophon, Maly, Sota)")
+    parser.add_argument("--voice", default="Sophon", help="Apsara voice profile name (e.g. Sophon, Sota, Maly)")
     parser.add_argument("--clone-mode", default="continuation", choices=["continuation", "zeroshot", "style_only"])
     parser.add_argument("--preset", default=None, help="VoxCPM2 preset (news_anchor, storyteller, short_reel, teacher)")
     parser.add_argument("--style", default=None, help="Explicit VoxCPM2 style description")
+    parser.add_argument("--conversational", action="store_true", default=True, help="Enable natural conversational intonation & persona blending")
     parser.add_argument("--reference-wav", default=None, help="Override zero-shot reference WAV/MP3")
     parser.add_argument("--prompt-wav", default=None, help="Override continuation prompt WAV/MP3")
     parser.add_argument("--prompt-text", default=None, help="Override transcript of --prompt-wav")
@@ -320,14 +361,46 @@ def main() -> None:
     parser.add_argument("--lora-path", default=None)
     parser.add_argument("--output", default="output.wav")
     parser.add_argument("--output-dir", default="tts_out")
-    parser.add_argument("--max-chars", type=int, default=180)
-    parser.add_argument("--sentence-pause-ms", type=int, default=180)
+    parser.add_argument("--max-chars", type=int, default=160)
+    parser.add_argument("--sentence-pause-ms", type=int, default=135)
     parser.add_argument("--no-trim", action="store_true")
     args = parser.parse_args()
 
     manifest = load_unified_manifest(Path(args.manifest))
     ref_dir = Path(args.reference_dir)
     vox_model = load_voxcpm_model(args.model, args.device, not args.no_optimize, args.lora_path)
+
+    if args.dialogue_json:
+        turns = json.loads(Path(args.dialogue_json).read_text(encoding="utf-8"))
+        sr = getattr(getattr(vox_model, "tts_model", None), "sample_rate", 48000)
+        turn_gap = np.zeros(int(sr * 0.14), dtype=np.float32)
+        segments: list[np.ndarray] = []
+        for idx, turn in enumerate(turns):
+            resolved = resolve_voice_and_style(
+                turn, manifest, ref_dir, args.preset, args.voice, args.conversational
+            )
+            wav, sr = synthesize_voxcpm_text(
+                vox_model,
+                turn["text"],
+                style=resolved["style"],
+                reference_wav=resolved["reference_wav"],
+                prompt_wav=resolved["prompt_wav"],
+                prompt_text=resolved["prompt_text"],
+                cfg_value=resolved["cfg_value"],
+                inference_timesteps=resolved["inference_timesteps"],
+                max_chars=args.max_chars,
+                sentence_pause_ms=resolved["pause_ms"],
+                do_trim=not args.no_trim,
+            )
+            segments.append(wav)
+            if idx < len(turns) - 1:
+                segments.append(turn_gap)
+        merged = np.concatenate(segments) if segments else np.zeros(int(sr * 0.2), dtype=np.float32)
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(out_path), merged, sr)
+        print(f"Saved dialogue {out_path} ({merged.shape[0] / sr:.2f}s @ {sr} Hz)")
+        return
 
     if args.batch_json:
         items = json.loads(Path(args.batch_json).read_text(encoding="utf-8"))
@@ -340,7 +413,7 @@ def main() -> None:
             if "clone_mode" not in item:
                 item["clone_mode"] = args.clone_mode
             resolved = resolve_voice_and_style(
-                item, manifest, ref_dir, args.preset, args.voice, args.reference_wav, args.prompt_wav, args.prompt_text
+                item, manifest, ref_dir, args.preset, args.voice, args.conversational, args.reference_wav, args.prompt_wav, args.prompt_text
             )
             out_wav = out_dir / f"{item_id}.wav"
             wav, sr = synthesize_voxcpm_text(
@@ -353,7 +426,7 @@ def main() -> None:
                 cfg_value=resolved["cfg_value"],
                 inference_timesteps=resolved["inference_timesteps"],
                 max_chars=args.max_chars,
-                sentence_pause_ms=args.sentence_pause_ms,
+                sentence_pause_ms=resolved["pause_ms"],
                 do_trim=not args.no_trim,
             )
             sf.write(str(out_wav), wav, sr)
@@ -379,6 +452,7 @@ def main() -> None:
         ref_dir,
         args.preset,
         args.voice,
+        args.conversational,
         args.reference_wav,
         args.prompt_wav,
         args.prompt_text,
@@ -408,12 +482,13 @@ if __name__ == "__main__":
 }
 
 export function generateUnifiedVideoPipelinePy(): string {
-  return `"""Zero-API-Key Khmer Video Assembly Pipeline (VoxCPM2 + 23 Apsara Voice Profiles + FFmpeg + SRT)."""
+  return `"""Zero-API-Key Conversational Khmer Video Assembly Pipeline (VoxCPM2 + 23 Apsara Profiles + FFmpeg + SRT)."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -423,6 +498,12 @@ from typing import Any
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 SCRIPT_DIR = Path(__file__).resolve().parent
+
+
+def clean_subtitle_text(text: str) -> str:
+    cleaned = re.sub(r"<(?:breath|laugh|gasp|sigh)>", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\\|[^|]+\\|", "", cleaned)
+    return re.sub(r"\\s{2,}", " ", cleaned).strip()
 
 
 def run_cmd(cmd: list[str], dry_run: bool = False) -> None:
@@ -457,8 +538,9 @@ def generate_batch_audio(storyboard: dict[str, Any], storyboard_dir: Path, audio
             "id": scene_id,
             "text": scene["text"],
             "voice": scene.get("voice") or storyboard.get("default_voice", "Sophon"),
-            "preset": scene.get("preset") or storyboard.get("default_preset", "teacher"),
+            "preset": scene.get("preset") or storyboard.get("default_preset", "storyteller"),
             "clone_mode": scene.get("clone_mode", "continuation"),
+            "pause_ms": scene.get("pause_ms", 150),
             **({"style": scene["customStyle"]} if scene.get("customStyle") else {}),
         })
 
@@ -487,6 +569,7 @@ def generate_batch_audio(storyboard: dict[str, Any], storyboard_dir: Path, audio
         "--reference-dir", str(ref_dir),
         "--model", args.model or storyboard.get("model", "ravuthz/VoxCPM2-khmer"),
         "--device", device,
+        "--conversational",
     ]
     if args.no_optimize or device == "cpu":
         cmd.append("--no-optimize")
@@ -508,7 +591,7 @@ def render_scene_clip(
     fps: int,
     dry_run: bool = False,
 ) -> float:
-    pause_sec = float(scene.get("pause_ms", 350)) / 1000.0
+    pause_sec = float(scene.get("pause_ms", 180)) / 1000.0
     total_dur = round(audio_dur + pause_sec, 3)
 
     media_rel = scene.get("media", "")
@@ -592,7 +675,7 @@ def assemble_video(args: argparse.Namespace) -> None:
         clip_path = clips_dir / f"{scene_id}.mp4"
         scene_dur = render_scene_clip(scene, wav_path, audio_dur, clip_path, storyboard_dir, width, height, fps, args.dry_run)
         clip_paths.append(clip_path)
-        srt_entries.append((cursor, cursor + audio_dur, scene["text"]))
+        srt_entries.append((cursor, cursor + audio_dur, clean_subtitle_text(scene["text"])))
         cursor += scene_dur
 
     srt_path = out_dir / "subtitles.srt"
@@ -608,7 +691,7 @@ def assemble_video(args: argparse.Namespace) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="ApsaraVox Zero-API Video Pipeline")
+    parser = argparse.ArgumentParser(description="ApsaraVox Zero-API Conversational Video Pipeline")
     parser.add_argument("--storyboard", required=True)
     parser.add_argument("--output-dir", default="build_video")
     parser.add_argument("--model", default=None)
@@ -638,34 +721,38 @@ cd llama.cpp-omni
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON
 cmake --build build --target voxcpm2-cli --config Release -j
 huggingface-cli download ggml-org/VoxCPM2-GGUF --local-dir .\\models\\voxcpm2-gguf
-.\\build\\bin\\Release\\voxcpm2-cli --baselm .\\models\\voxcpm2-gguf\\VoxCPM2-BaseLM-Q8_0.gguf --acoustic .\\models\\voxcpm2-gguf\\VoxCPM2-Acoustic-F16.gguf --prompt "(Warm clear voice) សួស្តី!" --output output.wav
+.\\build\\bin\\Release\\voxcpm2-cli --baselm .\\models\\voxcpm2-gguf\\VoxCPM2-BaseLM-Q8_0.gguf --acoustic .\\models\\voxcpm2-gguf\\VoxCPM2-Acoustic-F16.gguf --prompt "(Warm conversational Cambodian voice, natural melodic intonation) សួស្តី! ថ្ងៃនេះសុខសប្បាយជាទេ?" --output output.wav
 \`\`\`
 `;
 }
 
 export function generateUnifiedReadmeMd(): string {
-  return `# ApsaraVox Zero-API Khmer TTS & Video Kit (VoxCPM2 + 23 Apsara Voices)
+  return `# ApsaraVox Zero-API Conversational Khmer TTS & Video Kit (VoxCPM2 + 23 Apsara Voices)
 
-កញ្ចប់បញ្ចូលគ្នាដោយ **មិនប្រើ API Key (0 API Cost ១០០%)** រវាង **VoxCPM2** (48 kHz Local TTS & FFmpeg Video Pipeline) និង **បញ្ជីសំឡេង Apsara ទាំង ២៣** (\`Maly\`, \`Arun\`, \`Bora\`, \`Sophon\`, \`Sota\`...) ដែលមានឯកសារសំឡេងដើមភ្ជាប់មកជាមួយស្រាប់ក្នុង \`voices/\`។
+កញ្ចប់បញ្ចូលគ្នាដោយ **មិនប្រើ API Key (0 API Cost ១០០%)** រវាង **VoxCPM2** (48 kHz Local TTS & FFmpeg Video Pipeline) និង **បញ្ជីសំឡេង Apsara ទាំង ២៣** ដែលបានធ្វើឱ្យមាន **ទឹកដមសន្ទនាធម្មជាតិ ដូចមនុស្សនិយាយសន្ទនាគ្នាពិតៗ**។
 
 ## ១. រចនាសម្ព័ន្ធឯកសារបញ្ចូលគ្នា
 - \`voices/\` — **ឯកសារសំឡេងដើម Apsara ទាំង ២៣ (\`.mp3\` / \`.wav\`)** ភ្ជាប់មកស្រាប់សម្រាប់ Auto Voice Cloning
-- \`scripts/khmer_tts.py\` — បម្លែងអក្សរខ្មែរទៅជា WAV 48 kHz លើកុំព្យូទ័រផ្ទាល់ និងភ្ជាប់ **Auto Voice Cloning** ជាមួយ \`voices/\` + \`refText\` ដោយស្វ័យប្រវត្តិ
+- \`scripts/khmer_tts.py\` — បម្លែងអក្សរខ្មែរទៅជា WAV 48 kHz ជាមួយ \`--conversational\` (ទឹកដមសន្ទនា, 8ms crossfade) និង \`--dialogue-json\` (សន្ទនា ២ នាក់ឆ្លើយឆ្លងគ្នា)
 - \`scripts/video_pipeline.py\` — ផ្គុំរូបភាព/វីដេអូ + សំឡេង + Subtitle \`.srt\` ដោយស្វ័យប្រវត្តិជាមួយ FFmpeg
-- \`resources/unified_voices.json\` — បញ្ជីសំឡេងទាំង ២៣ (១៩ ខ្មែរ + ៤ អង់គ្លេស) បញ្ចូលគ្នាជាមួយ Preset ទាំង ៤ (\`news_anchor\`, \`storyteller\`, \`short_reel\`, \`teacher\`)
+- \`resources/unified_voices.json\` — បញ្ជីសំឡេងទាំង ២៣ (១៩ ខ្មែរ + ៤ អង់គ្លេស) បូករួម \`conversationalPersona\` និង Preset ទាំង ៤
 - \`resources/voices.csv\` — តារាង Excel / Google Sheets (UTF-8 BOM)
 - \`examples/storyboard.json\` និង \`examples/subtitles.srt\` — គម្រោងវីដេអូ និង Subtitle សម្រាប់ CapCut / Premiere Pro / DaVinci Resolve
 - \`references/low_vram_gguf_guide.md\` — ការណែនាំសម្រាប់ GPU 4 GB (GGUF Q8_0) ឬ CPU
 
 ## ២. របៀបប្រើប្រាស់ (ឥតគិតថ្លៃ API ១០០%)
-### A. បង្កើតសំឡេងពីសំឡេងគំរូ Apsara ទាំង ២៣ (Voice Cloning ភ្លាមៗ)
-ឯកសារសំឡេងគំរូទាំង ២៣ (\`Maly.mp3\`, \`Sophon.wav\`, \`Sota.wav\`...) មានរួចជាស្រេចក្នុង Folder \`voices/\`៖
+### A. បង្កើតសំឡេងសន្ទនាមានទឹកដម (Single Voice)
 \`\`\`bash
 pip install voxcpm soundfile numpy torch
-python scripts/khmer_tts.py --voice Sophon --text "សួស្តីអ្នកទាំងអស់គ្នា!" --output sophon_out.wav
+python scripts/khmer_tts.py --voice Sophon --conversational --text "បាទ សួស្តីបង! ថ្ងៃនេះម៉េចដែរ សុខសប្បាយជាទេ?" --output sophon_chat.wav
 \`\`\`
 
-### B. ផលិតវីដេអូ + Subtitle ស្វ័យប្រវត្តិ
+### B. បង្កើតការសន្ទនា ២ នាក់ឆ្លើយឆ្លងគ្នា (Dialogue Mode)
+\`\`\`bash
+python scripts/khmer_tts.py --dialogue-json examples/dialogue.json --output conversation.wav
+\`\`\`
+
+### C. ផលិតវីដេអូ + Subtitle ស្វ័យប្រវត្តិ
 \`\`\`bash
 python scripts/video_pipeline.py --storyboard examples/storyboard.json --output-dir build_video --device auto
 \`\`\`
@@ -699,6 +786,25 @@ export async function buildMergedZipBlob(
   };
   zip.file("examples/storyboard.json", JSON.stringify(cleanStoryboard, null, 2));
   zip.file("examples/subtitles.srt", buildSrtFromScenes(storyboard.scenes));
+  zip.file(
+    "examples/dialogue.json",
+    JSON.stringify(
+      [
+        {
+          voice: "Sota",
+          preset: "short_reel",
+          text: "អូ៎ សួស្តីបងសុផុន! ថ្ងៃនេះយើងសាកស្តាប់សំឡេងខ្មែរបែបសន្ទនាគ្នាលេងតិចមើល!",
+        },
+        {
+          voice: "Sophon",
+          preset: "storyteller",
+          text: "បាទ ល្អណាស់សុតា! ស្តាប់ទៅពិតជាមានទឹកដម និងធម្មជាតិដូចមនុស្សជជែកគ្នាពិតៗអ៊ីចឹងណា៎។",
+        },
+      ],
+      null,
+      2
+    )
+  );
 
   await Promise.all(
     voices.map(async (voice) => {

@@ -95,7 +95,14 @@ export default function App() {
                 filePath: rv.filePath || existing?.filePath || "",
                 sampleUrl: existing?.sampleUrl || "",
                 refText: rv.refText || existing?.refText || "",
-                recommendedPreset: existing?.recommendedPreset || "teacher",
+                recommendedPreset: existing?.recommendedPreset || "storyteller",
+                khmerRole: existing?.khmerRole || "សំឡេងសន្ទនាធម្មជាតិ",
+                conversationalPersona:
+                  existing?.conversationalPersona ||
+                  "Warm, natural conversational Cambodian voice",
+                conversationalSample:
+                  existing?.conversationalSample || rv.refText || "",
+                prebuiltVoice: existing?.prebuiltVoice || "Kore",
               };
             })
           );

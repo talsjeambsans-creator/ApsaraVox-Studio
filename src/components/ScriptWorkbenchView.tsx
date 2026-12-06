@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ArrowRight, Check, Copy, Download, Loader2, Sparkles, Split, Volume2 } from "lucide-react";
+import { ArrowRight, Check, Copy, Download, Loader2, Sparkles, Split, Volume2, Wand2 } from "lucide-react";
 import {
   VOICE_PRESETS,
   type ApsaraVoice,
@@ -10,7 +10,10 @@ import {
   normalizeKhmerText,
   splitKhmerSentences,
 } from "../utils/khmerUtils";
-import { synthesizeKhmerPreview } from "../utils/ttsClient";
+import {
+  conversationalizeKhmerText,
+  synthesizeKhmerPreview,
+} from "../utils/ttsClient";
 import { KhmerAudioPlayer } from "./KhmerAudioPlayer";
 
 interface ScriptWorkbenchViewProps {
@@ -53,6 +56,7 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
   const [chunkAudioUrl, setChunkAudioUrl] = useState<string | null>(null);
   const [chunkAudioTitle, setChunkAudioTitle] = useState("");
   const [chunkError, setChunkError] = useState<string | null>(null);
+  const [rewriting, setRewriting] = useState(false);
 
   const normalizedText = useMemo(() => normalizeKhmerText(rawText), [rawText]);
   const hasNormalizationDiff = normalizedText.trim() !== rawText.trim();
@@ -102,6 +106,26 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
     setTimeout(() => setCopiedBatch(false), 1800);
   };
 
+  const handleConversationalizeScript = async () => {
+    if (!rawText.trim()) return;
+    setRewriting(true);
+    setChunkError(null);
+    try {
+      const res = await conversationalizeKhmerText({
+        text: rawText.trim(),
+        mode: "single",
+        speakerAName: selectedVoiceName,
+      });
+      if (res.text) setRawText(res.text);
+    } catch (err) {
+      setChunkError(
+        err instanceof Error ? err.message : "Failed to rewrite script as conversational Khmer."
+      );
+    } finally {
+      setRewriting(false);
+    }
+  };
+
   const handleListenChunk = async (chunkText: string, idx: number) => {
     setLoadingChunkIdx(idx);
     setChunkError(null);
@@ -111,10 +135,11 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
         text: normalizeKhmerText(chunkText),
         voice: voiceObj,
         preset: selectedPreset,
+        conversationalMode: true,
       });
       if (chunkAudioUrl) URL.revokeObjectURL(chunkAudioUrl);
       setChunkAudioUrl(url);
-      setChunkAudioTitle(`line_${String(idx + 1).padStart(3, "0")} · ${selectedVoiceName}`);
+      setChunkAudioTitle(`line_${String(idx + 1).padStart(3, "0")} · ${selectedVoiceName} · ទឹកដមសន្ទនា`);
     } catch (err) {
       setChunkError(err instanceof Error ? err.message : "Failed to synthesize chunk.");
     } finally {
@@ -160,15 +185,31 @@ export const ScriptWorkbenchView: React.FC<ScriptWorkbenchViewProps> = ({
               {totalEstSec.toFixed(1)}s est.
             </span>
 
-            <button
-              type="button"
-              disabled={!hasNormalizationDiff}
-              onClick={handleApplyNormalization}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Convert Digits to Khmer Words
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={rewriting || !rawText.trim()}
+                onClick={handleConversationalizeScript}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-amber-50 border border-amber-200 text-amber-900 rounded-lg hover:bg-amber-100 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+              >
+                {rewriting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="w-3.5 h-3.5" />
+                )}
+                {rewriting ? "កំពុងសម្រួល..." : "សម្រួលជាភាសាសន្ទនា (AI)"}
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasNormalizationDiff}
+                onClick={handleApplyNormalization}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Convert Digits to Khmer Words
+              </button>
+            </div>
           </div>
         </div>
 

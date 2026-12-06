@@ -104,12 +104,13 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
     const nextScene: StoryboardScene = {
       id: `scene_${String(idx).padStart(2, "0")}`,
       media: `assets/slide${idx}.png`,
-      text: "សូមបញ្ចូលអត្ថបទភាសាខ្មែរសម្រាប់ឈុតនេះ។",
+      text: "ចាស សូមបញ្ចូលឃ្លាសន្ទនាភាសាខ្មែរសម្រាប់ឈុតនេះណា៎។",
       voice: project.default_voice || "Sophon",
-      preset: project.default_preset || "teacher",
+      preset: project.default_preset || "storyteller",
       clone_mode: "continuation",
-      pause_ms: 350,
+      pause_ms: 180,
       ken_burns: true,
+      conversational: true,
     };
     onChangeProject({ ...project, scenes: [...project.scenes, nextScene] });
   };
@@ -150,6 +151,7 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
         text: normalizeKhmerText(scene.text),
         voice: voiceObj,
         preset: scene.preset,
+        conversationalMode: scene.conversational ?? true,
       });
       if (scene.localAudioUrl) URL.revokeObjectURL(scene.localAudioUrl);
       updateScene(index, { localAudioUrl: url });
@@ -610,19 +612,34 @@ export const StoryboardBuilderView: React.FC<StoryboardBuilderViewProps> = ({
                                 className="w-full px-2 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md tabular-nums"
                               />
                             </div>
-                            <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer mt-1.5">
-                              <input
-                                type="checkbox"
-                                checked={scene.ken_burns}
-                                onChange={(e) =>
-                                  updateScene(idx, {
-                                    ken_burns: e.target.checked,
-                                  })
-                                }
-                                className="accent-blue-700"
-                              />
-                              Ken Burns
-                            </label>
+                            <div className="flex items-center gap-3 mt-1.5">
+                              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={scene.ken_burns}
+                                  onChange={(e) =>
+                                    updateScene(idx, {
+                                      ken_burns: e.target.checked,
+                                    })
+                                  }
+                                  className="accent-blue-700"
+                                />
+                                Ken Burns
+                              </label>
+                              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={scene.conversational ?? true}
+                                  onChange={(e) =>
+                                    updateScene(idx, {
+                                      conversational: e.target.checked,
+                                    })
+                                  }
+                                  className="accent-blue-700"
+                                />
+                                ទឹកដម
+                              </label>
+                            </div>
                           </div>
                         </div>
                       </div>
