@@ -368,7 +368,9 @@ def main() -> None:
     source.add_argument("--batch-json", help="Batch JSON file (scenes or lines)")
     source.add_argument("--dialogue-json", help="2-person dialogue JSON array [{voice, preset, emotion, text}, ...] merged into one WAV")
     source.add_argument("--generate-all-samples", action="store_true", help="Generate offline .wav samples into --reference-dir for all voices missing local files (5-18y & 60-100y)")
+    source.add_argument("--clone-all-apsara", action="store_true", help="Auto-clone all 23 Apsara voices into --output-dir using each voice reference + refText")
 
+    parser.add_argument("--text-override", default=None, help="Optional Khmer text to clone across all 23 Apsara voices with --clone-all-apsara")
     parser.add_argument("--voice", default="Sophon", help="Apsara voice profile name (e.g. Sophon, Sota, Maly)")
     parser.add_argument("--clone-mode", default="continuation", choices=["continuation", "zeroshot", "style_only"])
     parser.add_argument("--preset", default=None, help="VoxCPM2 preset (news_anchor, storyteller, short_reel, teacher)")
@@ -425,6 +427,41 @@ def main() -> None:
             generated_count += 1
             print(f"[{idx + 1}/{len(voices)}] Generated {out_file} ({wav.shape[0] / sr:.2f}s @ {sr} Hz)")
         print(f"Offline sample generation complete: {generated_count} new file(s) written to {ref_dir}")
+        return
+
+    if args.clone_all_apsara:
+        out_dir = Path(args.output_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        apsara_voices = [v for v in manifest.get("voices", []) if not v.get("ageGroup") or v.get("ageGroup") == "adult"]
+        for idx, v in enumerate(apsara_voices):
+            resolved = resolve_voice_and_style(
+                {"voice": v["name"], "clone_mode": args.clone_mode},
+                manifest,
+                ref_dir,
+                args.preset,
+                v["name"],
+                args.emotion,
+                args.breath_level,
+                args.conversational,
+            )
+            target_text = args.text_override or v.get("conversationalSample") or v.get("refText") or ""
+            wav, sr = synthesize_voxcpm_text(
+                vox_model,
+                target_text,
+                style=resolved["style"],
+                reference_wav=resolved["reference_wav"],
+                prompt_wav=resolved["prompt_wav"],
+                prompt_text=resolved["prompt_text"],
+                cfg_value=resolved["cfg_value"],
+                inference_timesteps=resolved["inference_timesteps"],
+                max_chars=args.max_chars,
+                sentence_pause_ms=resolved["pause_ms"],
+                do_trim=not args.no_trim,
+            )
+            out_wav = out_dir / f"cloned_{v['name']}.wav"
+            sf.write(str(out_wav), wav, sr)
+            print(f"[{idx + 1}/{len(apsara_voices)}] Cloned {out_wav.name} ({wav.shape[0] / sr:.2f}s @ {sr} Hz)")
+        print(f"Auto-cloning complete: {len(apsara_voices)} Apsara voice WAVs written to {out_dir}")
         return
 
     if args.dialogue_json:
@@ -814,12 +851,18 @@ python scripts/khmer_tts.py --dialogue-json examples/dialogue.json --breath-leve
 \`\`\`bash
 python scripts/khmer_tts.py --generate-all-samples --reference-dir voices
 \`\`\`
+
+### D. Auto-Clone តាម Apsara TTS ២៣ សំឡេងដោយស្វ័យប្រវត្តិ
+\`\`\`bash
+python scripts/khmer_tts.py --clone-all-apsara --emotion natural --output-dir cloned_out
+\`\`\`
 `;
 }
 
 export async function buildMergedZipBlob(
   voices: ApsaraVoice[],
-  storyboard: StoryboardProject
+  storyboard: StoryboardProject,
+  clonedSamples?: Record<string, string>
 ): Promise<Blob> {
   const zip = new JSZip();
   zip.file("README.md", generateUnifiedReadmeMd());
@@ -890,6 +933,28 @@ export async function buildMergedZipBlob(
       }
     })
   );
+
+  if (clonedSamples) {
+    await Promise.all(
+      Object.entries(clonedSamples).map(async ([voiceName, url]) => {
+        if (!url) return;
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const buf = await res.arrayBuffer();
+          if (buf.byteLength > 0) {
+            const safe = voiceName
+              .replace(/\s*\([^)]*\)/g, "")
+              .trim()
+              .replace(/[^a-zA-Z0-9._-]/g, "_");
+            zip.file(`cloned_samples/${safe}.wav`, buf);
+          }
+        } catch {
+          // Skip individual cloned file failures gracefully
+        }
+      })
+    );
+  }
 
   return zip.generateAsync({ type: "blob" });
 }

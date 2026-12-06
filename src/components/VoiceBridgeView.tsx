@@ -23,6 +23,7 @@ import {
 } from "../data/unifiedCatalog";
 import { normalizeKhmerText } from "../utils/khmerUtils";
 import {
+  cloneApsaraVoice,
   formatTtsErrorMessage,
   generateVoiceSampleWav,
   synthesizeKhmerPreview,
@@ -35,6 +36,8 @@ interface VoiceBridgeViewProps {
   onSelectVoice: (id: string) => void;
   localSamples: Record<string, string>;
   onAttachLocalSamples: (updates: Record<string, string>) => void;
+  clonedSamples: Record<string, string>;
+  onAttachClonedSamples: (updates: Record<string, string>) => void;
   onAddSceneFromVoice: (voice: ApsaraVoice, preset: PresetKey, text: string) => void;
 }
 
@@ -44,6 +47,8 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
   onSelectVoice,
   localSamples,
   onAttachLocalSamples,
+  clonedSamples,
+  onAttachClonedSamples,
   onAddSceneFromVoice,
 }) => {
   const [search, setSearch] = useState("");
@@ -71,7 +76,12 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
   const [generatingVoiceId, setGeneratingVoiceId] = useState<string | null>(null);
   const [batchGenerating, setBatchGenerating] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [batchCloning, setBatchCloning] = useState(false);
+  const [cloneProgress, setCloneProgress] = useState<{ done: number; total: number } | null>(null);
+  const [cloneScriptSource, setCloneScriptSource] = useState<"custom" | "conversational">("custom");
+  const [playingClonedId, setPlayingClonedId] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [cloningActiveVoice, setCloningActiveVoice] = useState(false);
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
   const [previewTitle, setPreviewTitle] = useState("");
   const [previewDownloadName, setPreviewDownloadName] = useState("preview.wav");
@@ -79,6 +89,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const singleFileRef = useRef<HTMLInputElement | null>(null);
   const batchFilesRef = useRef<HTMLInputElement | null>(null);
+  const cloneCancelRef = useRef(false);
 
   const getSampleUrl = (voice: ApsaraVoice) =>
     localSamples[voice.name] || voice.sampleUrl;
@@ -134,6 +145,16 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
           !(localSamples[v.name] || v.sampleUrl)
       ),
     [voices, localSamples]
+  );
+
+  const apsara23Voices = useMemo(
+    () => voices.filter((v) => !v.origin || v.origin === "apsara"),
+    [voices]
+  );
+
+  const clonedApsaraCount = useMemo(
+    () => apsara23Voices.filter((v) => Boolean(clonedSamples[v.name])).length,
+    [apsara23Voices, clonedSamples]
   );
 
   const formatSampleError = (err: unknown, contextLabel?: string): string =>
@@ -229,9 +250,14 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
       audioRef.current.currentTime = 0;
     }
     setPlayingVoiceId(null);
+    setPlayingClonedId(null);
   };
 
-  const playVoiceSample = async (voice: ApsaraVoice, overrideUrl?: string) => {
+  const playVoiceSample = async (
+    voice: ApsaraVoice,
+    overrideUrl?: string,
+    isCloned = false
+  ) => {
     const url = overrideUrl || getSampleUrl(voice);
     if (!audioRef.current || !url) return;
     setAudioNotice(null);
@@ -240,9 +266,16 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
       audioRef.current.src = url;
       audioRef.current.load();
       await audioRef.current.play();
-      setPlayingVoiceId(voice.id);
+      if (isCloned) {
+        setPlayingVoiceId(null);
+        setPlayingClonedId(voice.id);
+      } else {
+        setPlayingClonedId(null);
+        setPlayingVoiceId(voice.id);
+      }
     } catch (err) {
       setPlayingVoiceId(null);
+      setPlayingClonedId(null);
       setAudioNotice(
         err instanceof Error
           ? `Audio playback failed: ${err.message}`
@@ -307,6 +340,102 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
     if (created > 0) {
       setAudioNotice(
         `បានបង្កើត និងរក្សាទុកសំឡេងគំរូថ្មីចំនួន ${created} ឯកសារ (.wav) រួចរាល់ — អាចស្តាប់ និង Export ZIP បានភ្លាម!`
+      );
+    }
+  };
+
+  const handleToggleClonedPlay = async (voice: ApsaraVoice) => {
+    const url = clonedSamples[voice.name];
+    if (!url) return;
+    if (playingClonedId === voice.id) {
+      stopQuickAudio();
+      return;
+    }
+    await playVoiceSample(voice, url, true);
+  };
+
+  const handleCloneSingleVoice = async (voice: ApsaraVoice, rawScript: string) => {
+    const clean = normalizeKhmerText(rawScript).trim();
+    if (!clean) return;
+    stopQuickAudio();
+    setCloningActiveVoice(true);
+    setGeneratingVoiceId(voice.id);
+    setAudioNotice(`កំពុង Clone សំឡេង ${voice.name} តាម ApsaraVox + VoxCPM2...`);
+    try {
+      const res = await cloneApsaraVoice({
+        voice,
+        text: clean,
+        preset: activePreset,
+        emotion: activeEmotion,
+        breathLevel,
+        conversationalMode,
+      });
+      onAttachClonedSamples({ [voice.name]: res.clonedUrl });
+      if (previewAudioUrl && previewAudioUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(previewAudioUrl);
+      }
+      setPreviewAudioUrl(res.clonedUrl);
+      setPreviewTitle(`${voice.name} · Cloned VoxCPM2 (48 kHz)`);
+      setPreviewDownloadName(`cloned_${res.clonedFileName}`);
+      setAudioNotice(`បាន Clone & រក្សាទុកសំឡេង ${voice.name} (${res.clonedFileName}) រួចរាល់!`);
+    } catch (err) {
+      setAudioNotice(formatSampleError(err, voice.name));
+    } finally {
+      setCloningActiveVoice(false);
+      setGeneratingVoiceId(null);
+    }
+  };
+
+  const handleAutoCloneApsara23 = async () => {
+    if (batchCloning) {
+      cloneCancelRef.current = true;
+      return;
+    }
+    if (apsara23Voices.length === 0) return;
+    cloneCancelRef.current = false;
+    setBatchCloning(true);
+    setAudioNotice(null);
+    const total = apsara23Voices.length;
+    setCloneProgress({ done: 0, total });
+    let clonedCount = 0;
+
+    for (let i = 0; i < total; i++) {
+      if (cloneCancelRef.current) break;
+      const v = apsara23Voices[i];
+      setGeneratingVoiceId(v.id);
+      const sourceText =
+        cloneScriptSource === "conversational"
+          ? v.conversationalSample || v.refText
+          : testText.trim() || v.conversationalSample || v.refText;
+      const clean = normalizeKhmerText(sourceText).trim();
+      try {
+        const res = await cloneApsaraVoice({
+          voice: v,
+          text: clean,
+          preset: activePreset,
+          emotion: activeEmotion,
+          breathLevel,
+          conversationalMode,
+        });
+        onAttachClonedSamples({ [v.name]: res.clonedUrl });
+        clonedCount++;
+      } catch (err) {
+        setAudioNotice(formatSampleError(err, `ឈប់ត្រឹម ${v.name}`));
+        break;
+      } finally {
+        setCloneProgress({ done: i + 1, total });
+      }
+    }
+
+    setGeneratingVoiceId(null);
+    setBatchCloning(false);
+    if (cloneCancelRef.current) {
+      setAudioNotice(
+        `បានបញ្ឈប់ការ Clone (បានរក្សាទុក ${clonedCount}/${total} សំឡេង Apsara រួចរាល់)`
+      );
+    } else if (clonedCount > 0) {
+      setAudioNotice(
+        `បាន Clone សំឡេង Apsara TTS ចំនួន ${clonedCount}/${total} ដោយស្វ័យប្រវត្តិតាម VoxCPM2 រួចរាល់ — ចុច Clone ▶ ដើម្បីស្តាប់ ឬ Export ZIP!`
       );
     }
   };
@@ -419,8 +548,14 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <audio
         ref={audioRef}
-        onEnded={() => setPlayingVoiceId(null)}
-        onPause={() => setPlayingVoiceId(null)}
+        onEnded={() => {
+          setPlayingVoiceId(null);
+          setPlayingClonedId(null);
+        }}
+        onPause={() => {
+          setPlayingVoiceId(null);
+          setPlayingClonedId(null);
+        }}
         onError={() => {
           setPlayingVoiceId(null);
           if (audioRef.current?.getAttribute("src")) {
@@ -454,14 +589,34 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                 Voice Profiles ({filteredVoices.length}/{voices.length})
               </h2>
               <div className="text-xs text-slate-500 tabular-nums mt-0.5">
-                {voices.length - youthVoicesCount - seniorVoicesCount} Adult · {youthVoicesCount} Youth (5–18y) · {seniorVoicesCount} Senior (60–100y) · {readySamplesCount}/{voices.length} samples ready
+                {voices.length - youthVoicesCount - seniorVoicesCount} Adult · {youthVoicesCount} Youth (5–18y) · {seniorVoicesCount} Senior (60–100y) · {readySamplesCount}/{voices.length} ready · {clonedApsaraCount}/23 cloned
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={batchGenerating}
+                onClick={() => void handleAutoCloneApsara23()}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                  batchCloning
+                    ? "bg-red-600 text-white hover:bg-red-700"
+                    : "bg-blue-700 text-white hover:bg-blue-800"
+                }`}
+                style={{ fontFamily: "var(--font-khmer)" }}
+              >
+                {batchCloning ? (
+                  <Square className="w-3 h-3" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                {batchCloning && cloneProgress
+                  ? `បញ្ឈប់ (${cloneProgress.done}/${cloneProgress.total})`
+                  : `Clone 23 Apsara (${clonedApsaraCount}/23)`}
+              </button>
               {missingYouthSamples.length > 0 && (
                 <button
                   type="button"
-                  disabled={batchGenerating}
+                  disabled={batchGenerating || batchCloning}
                   onClick={() => void handleGenerateSamplesList(missingYouthSamples)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
                   style={{ fontFamily: "var(--font-khmer)" }}
@@ -479,7 +634,7 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
               {missingSampleVoices.length > missingYouthSamples.length && (
                 <button
                   type="button"
-                  disabled={batchGenerating}
+                  disabled={batchGenerating || batchCloning}
                   onClick={() => void handleGenerateSamplesList(missingSampleVoices)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
                   style={{ fontFamily: "var(--font-khmer)" }}
@@ -673,6 +828,28 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {clonedSamples[voice.name] && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleVoicePick(voice);
+                          void handleToggleClonedPlay(voice);
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded transition-colors ${
+                          playingClonedId === voice.id
+                            ? "bg-blue-700 text-white"
+                            : "bg-blue-50 text-blue-800 hover:bg-blue-100"
+                        }`}
+                      >
+                        {playingClonedId === voice.id ? (
+                          <Square className="w-2.5 h-2.5" />
+                        ) : (
+                          <Play className="w-2.5 h-2.5" />
+                        )}
+                        Clone
+                      </button>
+                    )}
                     {sampleUrl ? (
                       <FileAudio className="w-3.5 h-3.5 text-emerald-600" aria-label="Sample ready" />
                     ) : (
@@ -939,7 +1116,20 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                 <label className="text-xs font-medium text-slate-600">
                   Target Khmer / English Synthesis Text
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={cloneScriptSource}
+                    onChange={(e) =>
+                      setCloneScriptSource(
+                        e.target.value as "custom" | "conversational"
+                      )
+                    }
+                    className="px-2 py-1 text-[11px] bg-slate-50 border border-slate-200 rounded-md text-slate-700"
+                    style={{ fontFamily: "var(--font-khmer)" }}
+                  >
+                    <option value="custom">Clone 23: ប្រើអត្ថបទនេះ</option>
+                    <option value="conversational">Clone 23: ប្រើឃ្លាគំរូតាមសំឡេង</option>
+                  </select>
                   <button
                     type="button"
                     onClick={() => setTestText(activeVoice.conversationalSample)}
@@ -984,6 +1174,20 @@ export const VoiceBridgeView: React.FC<VoiceBridgeViewProps> = ({
                       <Volume2 className="w-3.5 h-3.5" />
                     )}
                     {previewLoading ? "កំពុងបង្កើតសំឡេង..." : "ស្តាប់អត្ថបទថ្មី (VoxCPM2 48 kHz)"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cloningActiveVoice || !testText.trim()}
+                    onClick={() => void handleCloneSingleVoice(activeVoice, testText)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    style={{ fontFamily: "var(--font-khmer)" }}
+                  >
+                    {cloningActiveVoice ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    {cloningActiveVoice ? "កំពុង Clone..." : `Clone & រក្សាទុក ${activeVoice.name}`}
                   </button>
                   <button
                     type="button"

@@ -86,10 +86,14 @@ function buildAgeVoiceDirection(
     ageYears <= 18
   ) {
     if (ageYears <= 7) {
-      return `Young ${ageYears}-year-old Cambodian ${isFemale ? "little girl" : "little boy"} voice, high light pediatric pitch, innocent playful tone`;
+      return isFemale
+        ? `Young ${ageYears}-year-old Cambodian little girl voice, high light pediatric pitch, innocent playful tone`
+        : `${ageYears}-year-old Cambodian young boy voice, male child schoolboy timbre, energetic playful boyish tone`;
     }
     if (ageYears <= 12) {
-      return `${ageYears}-year-old Cambodian ${isFemale ? "pre-teen girl" : "pre-teen boy"} voice, bright clear youthful treble pitch, lively schoolkid intonation`;
+      return isFemale
+        ? `${ageYears}-year-old Cambodian pre-teen girl voice, bright clear youthful treble pitch, lively schoolkid intonation`
+        : `${ageYears}-year-old Cambodian boy voice, male child schoolboy timbre, lively boyish intonation`;
     }
     return `${ageYears}-year-old Cambodian ${isFemale ? "teenage girl" : "teenage boy"} voice, fresh vibrant adolescent timbre and natural teenage cadence`;
   }
@@ -100,15 +104,23 @@ function buildAgeVoiceDirection(
     ageYears <= 100
   ) {
     if (ageYears <= 69) {
-      return `Warm mature ${ageYears}-year-old Cambodian senior ${isFemale ? "auntie" : "uncle"} voice, seasoned depth and calm breaths`;
+      return isFemale
+        ? `Warm mature ${ageYears}-year-old Cambodian woman voice, clear feminine auntie timbre, gentle warmth and calm breaths`
+        : `Warm mature ${ageYears}-year-old Cambodian senior uncle voice, seasoned male depth and calm breaths`;
     }
     if (ageYears <= 79) {
-      return `Authentic ${ageYears}-year-old Cambodian ${isFemale ? "grandmother" : "grandfather"} voice, gentle aged vocal grain, unhurried storytelling rhythm`;
+      return isFemale
+        ? `Authentic ${ageYears}-year-old Cambodian grandmother woman voice, feminine gentle aged vocal texture, unhurried storytelling rhythm`
+        : `Authentic ${ageYears}-year-old Cambodian grandfather male voice, gentle aged vocal grain, unhurried storytelling rhythm`;
     }
     if (ageYears <= 89) {
-      return `Very elderly ${ageYears}-year-old Cambodian ${isFemale ? "great-grandmother" : "great-grandfather"} voice, gentle age tremor, weathered tone, slower deliberate phrasing`;
+      return isFemale
+        ? `Very elderly ${ageYears}-year-old Cambodian great-grandmother woman voice, gentle feminine tremor, slower deliberate phrasing`
+        : `Very elderly ${ageYears}-year-old Cambodian great-grandfather male voice, gentle age tremor, weathered tone, slower deliberate phrasing`;
     }
-    return `Centenarian ${ageYears}-year-old Cambodian ${isFemale ? "great-great-grandmother" : "great-great-grandfather"} voice, very soft airy quivering aged timbre, slow gentle pacing with frequent audible breaths`;
+    return isFemale
+      ? `Centenarian ${ageYears}-year-old Cambodian great-grandmother woman voice, soft feminine airy quivering timbre, slow gentle pacing with audible breaths`
+      : `Centenarian ${ageYears}-year-old Cambodian great-grandfather male voice, very soft airy quivering aged timbre, slow gentle pacing with frequent audible breaths`;
   }
   if (ageGroup === "child") {
     return "High bright Cambodian child voice ages 5-12, innocent playful tone";
@@ -211,13 +223,7 @@ function resolveVoiceReferenceOnDisk(params: {
   ].filter(Boolean);
 
   for (const fname of candidateNames) {
-    const sampleCandidate = path.join(params.samplesDir, fname);
-    if (fs.existsSync(sampleCandidate) && fs.statSync(sampleCandidate).size > 44) {
-      return {
-        absPath: sampleCandidate,
-        refText: params.refText || byName?.refText,
-      };
-    }
+    // 1. Exact match in original Apsara studio assets
     const assetCandidate = path.join(params.assetsDir, fname);
     if (fs.existsSync(assetCandidate) && fs.statSync(assetCandidate).size > 44) {
       return {
@@ -225,7 +231,7 @@ function resolveVoiceReferenceOnDisk(params: {
         refText: params.refText || byName?.refText,
       };
     }
-    // Check hashed asset filenames like Sota_ecba1938.wav or Maly_bc7fab0a.mp3
+    // 2. Hashed Apsara master filenames like Sota_ecba1938.wav or Maly_bc7fab0a.mp3
     const base = path.parse(fname).name.toLowerCase();
     const ext = path.parse(fname).ext.toLowerCase();
     if (fs.existsSync(params.assetsDir)) {
@@ -244,6 +250,14 @@ function resolveVoiceReferenceOnDisk(params: {
           refText: params.refText || byName?.refText,
         };
       }
+    }
+    // 3. Generated youth/senior voice samples in public/assets/samples
+    const sampleCandidate = path.join(params.samplesDir, fname);
+    if (fs.existsSync(sampleCandidate) && fs.statSync(sampleCandidate).size > 44) {
+      return {
+        absPath: sampleCandidate,
+        refText: params.refText || byName?.refText,
+      };
     }
   }
 
@@ -561,7 +575,37 @@ async function synthesizeWithApsaraVoxCpm2(params: {
       refText: ref.refText,
       cfgValue,
     });
-  } catch (primaryErr) {
+  } catch (firstErr) {
+    const firstMsg =
+      firstErr instanceof Error ? firstErr.message : String(firstErr);
+    if (/busy|queue|timeout|502|503|429/i.test(firstMsg)) {
+      await new Promise((r) => setTimeout(r, 2500));
+      try {
+        return await callVoxCpm2Primary({
+          text: cleanText,
+          controlInstruction,
+          refAbsPath: ref.absPath,
+          refText: ref.refText,
+          cfgValue,
+        });
+      } catch (retryErr) {
+        try {
+          return await callVoxCpm2Fallback({
+            text: cleanText,
+            controlInstruction,
+            cfgValue,
+          });
+        } catch (fallbackErr) {
+          const pMsg =
+            retryErr instanceof Error ? retryErr.message : String(retryErr);
+          const fMsg =
+            fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+          throw new Error(
+            `VoxCPM2 synthesis failed (Primary: ${pMsg}; Fallback: ${fMsg})`
+          );
+        }
+      }
+    }
     try {
       return await callVoxCpm2Fallback({
         text: cleanText,
@@ -569,12 +613,10 @@ async function synthesizeWithApsaraVoxCpm2(params: {
         cfgValue,
       });
     } catch (fallbackErr) {
-      const pMsg =
-        primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
       const fMsg =
         fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
       throw new Error(
-        `VoxCPM2 synthesis failed (Primary: ${pMsg}; Fallback: ${fMsg})`
+        `VoxCPM2 synthesis failed (Primary: ${firstMsg}; Fallback: ${fMsg})`
       );
     }
   }
@@ -651,8 +693,11 @@ async function createApp() {
 
   const assetsDir = path.resolve(__dirname, "public", "assets", "aistudio");
   const samplesDir = path.resolve(__dirname, "public", "assets", "samples");
+  const clonedDir = path.resolve(__dirname, "public", "assets", "cloned");
   fs.mkdirSync(samplesDir, { recursive: true });
+  fs.mkdirSync(clonedDir, { recursive: true });
   app.use("/assets/samples", express.static(samplesDir));
+  app.use("/assets/cloned", express.static(clonedDir));
 
   app.get("/api/health", (_req, res) => {
     res.json({
@@ -689,15 +734,96 @@ async function createApp() {
         }
       }
 
+      const clonedSamples: Record<string, string> = {};
+      if (fs.existsSync(clonedDir)) {
+        for (const fname of fs.readdirSync(clonedDir)) {
+          if (/\.(wav|mp3)$/i.test(fname)) {
+            const fullPath = path.join(clonedDir, fname);
+            const stat = fs.statSync(fullPath);
+            if (stat.isFile() && stat.size > 44) {
+              clonedSamples[fname] = `/assets/cloned/${fname}`;
+            }
+          }
+        }
+      }
+
       res.json({
         voicesManifest,
         voicePresets,
         sampleStoryboard,
         generatedSamples,
+        clonedSamples,
       });
     } catch (error) {
       res.status(500).json({
         error: error instanceof Error ? error.message : "Failed to load unified catalog.",
+      });
+    }
+  });
+
+  app.post("/api/tts/clone", async (req, res) => {
+    const {
+      id,
+      voiceName,
+      filePath,
+      refText,
+      text,
+      gender,
+      preset,
+      style,
+      persona,
+      emotion = "natural",
+      breathLevel = "natural",
+      ageGroup,
+      ageYears,
+      conversationalMode = true,
+    } = req.body ?? {};
+
+    if (typeof text !== "string" || !text.trim()) {
+      res.status(400).json({ error: "Target text is required for voice cloning." });
+      return;
+    }
+
+    const baseSafe = String(voiceName || id || "voice")
+      .replace(/\s*\([^)]*\)/g, "")
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]/g, "_");
+    const clonedFileName = `${baseSafe || "voice"}.wav`;
+    const destPath = path.join(clonedDir, clonedFileName);
+
+    try {
+      const wavBuffer = await synthesizeWithApsaraVoxCpm2({
+        assetsDir,
+        samplesDir,
+        text: text.trim().slice(0, 1800),
+        voiceName: typeof voiceName === "string" ? voiceName : undefined,
+        filePath: typeof filePath === "string" ? filePath : undefined,
+        refText: typeof refText === "string" ? refText : undefined,
+        gender: typeof gender === "string" ? gender : undefined,
+        preset: typeof preset === "string" ? preset : undefined,
+        style: typeof style === "string" ? style : undefined,
+        persona: typeof persona === "string" ? persona : undefined,
+        emotion: typeof emotion === "string" ? emotion : "natural",
+        breathLevel: typeof breathLevel === "string" ? breathLevel : "natural",
+        ageGroup: typeof ageGroup === "string" ? ageGroup : undefined,
+        ageYears: typeof ageYears === "number" ? ageYears : undefined,
+        conversationalMode: Boolean(conversationalMode),
+      });
+
+      fs.writeFileSync(destPath, wavBuffer);
+      res.json({
+        clonedUrl: `/assets/cloned/${clonedFileName}?t=${Date.now()}`,
+        clonedFileName,
+        sizeBytes: wavBuffer.length,
+        voiceName: voiceName || baseSafe,
+        engine: "apsaravox-voxcpm2-clone",
+      });
+    } catch (error) {
+      res.status(502).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to clone Apsara voice via VoxCPM2.",
       });
     }
   });
@@ -747,7 +873,7 @@ async function createApp() {
         samplesDir,
         text: text.trim().slice(0, 1200),
         voiceName: typeof name === "string" ? name : undefined,
-        filePath: safeName,
+        filePath: force ? undefined : safeName,
         gender: typeof gender === "string" ? gender : undefined,
         preset: typeof preset === "string" ? preset : undefined,
         persona: typeof persona === "string" ? persona : undefined,
@@ -759,6 +885,7 @@ async function createApp() {
       });
 
       fs.writeFileSync(destPath, wavBuffer);
+      uploadedRefCache.delete(`${VOXCPM_PRIMARY_URL}::${destPath}`);
       res.json({
         sampleUrl: `/assets/samples/${safeName}?t=${Date.now()}`,
         cached: false,

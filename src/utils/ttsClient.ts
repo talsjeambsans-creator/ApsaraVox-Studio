@@ -210,3 +210,50 @@ export async function generateVoiceSampleWav(
 
   return res.json();
 }
+
+export async function cloneApsaraVoice(params: {
+  voice: ApsaraVoice;
+  text: string;
+  preset?: PresetKey;
+  emotion?: EmotionKey;
+  breathLevel?: BreathLevel;
+  conversationalMode?: boolean;
+}): Promise<{
+  clonedUrl: string;
+  clonedFileName: string;
+  sizeBytes?: number;
+  voiceName: string;
+}> {
+  const effectivePreset = params.preset ?? params.voice.recommendedPreset;
+  const presetObj = VOICE_PRESETS[effectivePreset];
+  const res = await fetch("/api/tts/clone", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: params.voice.id,
+      voiceName: params.voice.name,
+      filePath: params.voice.filePath,
+      refText: params.voice.refText,
+      text: params.text,
+      gender: params.voice.gender,
+      preset: effectivePreset,
+      style: presetObj?.style,
+      persona: params.voice.conversationalPersona,
+      emotion: params.emotion ?? "natural",
+      breathLevel: params.breathLevel ?? "natural",
+      ageGroup: params.voice.ageGroup,
+      ageYears: params.voice.ageYears,
+      conversationalMode: params.conversationalMode ?? true,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(
+      errBody.error || `Failed to clone voice via VoxCPM2 (HTTP ${res.status})`
+    );
+  }
+
+  return res.json();
+}
+

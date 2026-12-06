@@ -708,19 +708,19 @@ export const APSARA_VOICES: ApsaraVoice[] = [
     category: "Child 5-7",
     format: "wav",
     filePath: "Vireak.wav",
-    sampleUrl: "/assets/samples/Vireak.wav",
+    sampleUrl: "/assets/samples/Vireak.wav?v=2",
     refText:
       "ប៉ាៗ! មើលយន្តហោះក្រដាសដែលកូនបត់នេះហ្ន៎ វាហោះបានខ្ពស់ហើយឆ្ងាយមែនទែន!",
     recommendedPreset: "short_reel",
-    khmerRole: "កុមារាអាយុ ៦ ឆ្នាំ (៥–៧ ឆ្នាំ) រហ័សរហួន",
+    khmerRole: "ក្មេងប្រុសអាយុ ៧–៨ ឆ្នាំ (៥–៨ ឆ្នាំ) រហ័សរហួន",
     conversationalPersona:
-      "Playful, energetic 6-year-old Cambodian little boy voice—bright high child pitch, enthusiastic gasps, spontaneous cheerful laughs, tearful sniffling when upset, and lively quick childlike breaths",
+      "Playful, energetic 8-year-old Cambodian young boy voice, male child schoolboy timbre, clear boyish pitch, enthusiastic gasps, cheerful boy laughs, and lively quick childlike breaths",
     conversationalSample:
       "ប៉ាៗ! <laugh> <breath> ថ្ងៃនេះកូនគូររូបដំរីបានធំជាងគេក្នុងថ្នាក់ណា៎! ស្អែកប៉ាជូនកូនទៅមើលដំរីពិតៗបានអត់?",
     prebuiltVoice: "Puck",
     ageGroup: "child",
-    ageYears: 6,
-    ageLabel: "កុមារា ៥–៧ ឆ្នាំ",
+    ageYears: 8,
+    ageLabel: "ក្មេងប្រុស ៥–៨ ឆ្នាំ",
     origin: "youth_design",
   },
   {
@@ -800,19 +800,19 @@ export const APSARA_VOICES: ApsaraVoice[] = [
     category: "Teen 13-15",
     format: "wav",
     filePath: "Visal.wav",
-    sampleUrl: "/assets/samples/Visal.wav",
+    sampleUrl: "/assets/samples/Visal.wav?v=3",
     refText:
       "ឆ្នាំនេះក្រុមកីឡាសាលារបស់យើងបានខិតខំហ្វឹកហាត់ជាមួយគ្នាខ្លាំងណាស់ រហូតដល់ទទួលបានជ័យជម្នះ។",
-    recommendedPreset: "short_reel",
-    khmerRole: "យុវជនអាយុ ១៤ ឆ្នាំ (១៣–១៥ ឆ្នាំ) ស្វាហាប់",
+    recommendedPreset: "storyteller",
+    khmerRole: "ក្មេងប្រុស (ស្ទីល Sophon) និទានរឿងមនោសញ្ចេតនា",
     conversationalPersona:
-      "Authentic 14-year-old Cambodian early-teen boy voice—fresh adolescent warmth transitioning toward youth pitch, candid humor, excited gasps, genuine emotion, and relaxed audible breaths",
+      "Expressive 9-year-old Cambodian young boy storyteller, male child schoolboy timbre, warm dramatic narrative cadence, heartfelt emotion, cheerful chuckles, and natural audible breaths",
     conversationalSample:
       "អូ៎ មែនហ្អី?! <gasp> <breath> ស្មានមិនដល់សោះថាថ្នាក់យើងឈ្នះពានកីឡាឆ្នាំនេះ! <laugh> សប្បាយចិត្តណាស់!",
     prebuiltVoice: "Puck",
     ageGroup: "teen",
-    ageYears: 14,
-    ageLabel: "យុវជន ១៣–១៥ ឆ្នាំ",
+    ageYears: 13,
+    ageLabel: "ក្មេងប្រុស · ស្ទីល Sophon",
     origin: "youth_design",
   },
   {
@@ -820,22 +820,22 @@ export const APSARA_VOICES: ApsaraVoice[] = [
     name: "Chanthou (ចន្ធូ)",
     language: "Khmer",
     gender: "female",
-    category: "Teen 16-18",
+    category: "Teen 13-15",
     format: "wav",
     filePath: "Chanthou.wav",
-    sampleUrl: "/assets/samples/Chanthou.wav",
+    sampleUrl: "/assets/samples/Chanthou.wav?v=2",
     refText:
       "ជាសិស្សវិទ្យាល័យឆ្នាំចុងក្រោយ ពួកយើងខិតខំរៀនសូត្រផង និងរក្សាអនុស្សាវរីយ៍ល្អៗជាមួយមិត្តភក្តិផង។",
     recommendedPreset: "storyteller",
-    khmerRole: "យុវតីអាយុ ១៧ ឆ្នាំ (១៦–១៨ ឆ្នាំ) រស់រវើក",
+    khmerRole: "ក្មេងស្រី (Clone ពី Maly) ទន់ភ្លន់ រស់រវើក",
     conversationalPersona:
-      "Vibrant, expressive 17-year-old Cambodian high-school senior girl voice—fresh youthful radiance, dreamy storytelling charm, heartfelt tearful emotion, sparkling chuckles, and realistic breaths",
+      "Soft, bright young Cambodian girl voice cloned from Maly's warm lyrical tone—sweet youthful female pitch, dreamy storytelling charm, heartfelt emotion, sparkling giggles, and natural breaths",
     conversationalSample:
-      "ចាស... <breath> រដូវប្រឡងបាក់ឌុបជិតមកដល់ហើយ បេះដូងលោតញាប់រាល់ថ្ងៃ! <laugh> តែយើងត្រូវតែតស៊ូជាមួយគ្នាណា៎!",
+      "ចាស... <breath> ថ្ងៃនេះមេឃស្រឡះស្អាតណាស់! <laugh> តោះយើងទៅរៀនជាមួយគ្នាណា៎!",
     prebuiltVoice: "Zephyr",
     ageGroup: "teen",
-    ageYears: 17,
-    ageLabel: "យុវតី ១៦–១៨ ឆ្នាំ",
+    ageYears: 14,
+    ageLabel: "ក្មេងស្រី · Clone ពី Maly",
     origin: "youth_design",
   },
   {
@@ -870,13 +870,13 @@ export const APSARA_VOICES: ApsaraVoice[] = [
     category: "Senior 60-69",
     format: "wav",
     filePath: "Om_Srey_Sokha.wav",
-    sampleUrl: "/assets/samples/Om_Srey_Sokha.wav",
+    sampleUrl: "/assets/samples/Om_Srey_Sokha.wav?v=2",
     refText:
       "សួស្តីកូនចៅទាំងអស់គ្នា! ថ្ងៃនេះអ៊ំស្រីចង់ផ្តាំផ្ញើពាក្យពេចន៍កក់ក្តៅ និងរឿងរ៉ាវបទពិសោធន៍ជីវិតខ្លះៗទុកជាមេរៀនសម្រាប់ក្មេងៗជំនាន់ក្រោយ។",
     recommendedPreset: "teacher",
-    khmerRole: "អ៊ំស្រីអាយុ ៦៣ ឆ្នាំ (៦០–៦៩ ឆ្នាំ) កក់ក្តៅ",
+    khmerRole: "អ៊ំស្រីអាយុ ៦៣ ឆ្នាំ (៦០–៦៩ ឆ្នាំ) សំឡេងស្រីកក់ក្តៅ",
     conversationalPersona:
-      "Warm, mature 63-year-old Cambodian auntie voice—seasoned lower mature female timbre, affectionate village warmth, gentle chuckles, comforting sighs, and unhurried natural breaths",
+      "Warm, mature 63-year-old Cambodian woman voice, clear feminine auntie timbre, gentle affectionate warmth, soft chuckles, comforting sighs, and unhurried natural breaths",
     conversationalSample:
       "អូ៎ កូនចៅមកលេងផ្ទះអ៊ំហ្អី? <laugh> <breath> ចូលមកអង្គុយលេងសិនមកកូន អ៊ំទើបតែដាំទឹកតែក្តៅៗរួចមិញនេះទេ!",
     prebuiltVoice: "Kore",
@@ -962,13 +962,13 @@ export const APSARA_VOICES: ApsaraVoice[] = [
     category: "Senior 80-89",
     format: "wav",
     filePath: "Yeay_Chantrea.wav",
-    sampleUrl: "/assets/samples/Yeay_Chantrea.wav",
+    sampleUrl: "/assets/samples/Yeay_Chantrea.wav?v=2",
     refText:
       "ចៅអើយ យាយអាយុប៉ែតសិបប្រាំឆ្នាំហើយ សំឡេងរាងញ័របន្តិចមែន តែក្តីស្រឡាញ់ចំពោះកូនចៅនៅតែពេញបេះដូងដដែល។",
     recommendedPreset: "storyteller",
-    khmerRole: "លោកយាយអាយុ ៨៥ ឆ្នាំ (៨០–៨៩ ឆ្នាំ) សំឡេងញ័រ",
+    khmerRole: "លោកយាយអាយុ ៨៥ ឆ្នាំ (៨០–៨៩ ឆ្នាំ) សំឡេងស្រីទន់ភ្លន់",
     conversationalPersona:
-      "Frail, deeply affectionate 85-year-old Cambodian great-grandmother voice—aged thinner trembling elderly cadence, slower deliberate phrasing, poignant sighs, tearful tenderness, and audible fragile breaths",
+      "Warm, deeply affectionate 85-year-old Cambodian elderly woman voice, clear feminine grandmother timbre, soft gentle female elders tone, slower deliberate phrasing, poignant sighs, and audible calm breaths",
     conversationalSample:
       "ចៅ... <breath> ថ្ងៃនេះម៉េចក៏មកយូរម្ល៉េះ? <breath> យាយអង្គុយចាំផ្លូវចៅតាំងពីព្រឹក <breath> មកឱ្យយាយមើលមុខបន្តិចមកកូន...",
     prebuiltVoice: "Kore",

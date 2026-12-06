@@ -66,6 +66,7 @@ export default function App() {
   const [voices, setVoices] = useState<ApsaraVoice[]>(APSARA_VOICES);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>("16993");
   const [localSamples, setLocalSamples] = useState<Record<string, string>>({});
+  const [clonedSamples, setClonedSamples] = useState<Record<string, string>>({});
   const [project, setProject] = useState<StoryboardProject>(DEFAULT_STORYBOARD);
   const [zipLoading, setZipLoading] = useState(false);
 
@@ -124,6 +125,23 @@ export default function App() {
                 setLocalSamples((ls) => ({ ...cachedMap, ...ls }));
               }
             }
+            const cloned = d?.clonedSamples as Record<string, string> | undefined;
+            if (cloned && typeof cloned === "object") {
+              const clonedMap: Record<string, string> = {};
+              for (const v of mergedList) {
+                const base = v.name
+                  .replace(/\s*\([^)]*\)/g, "")
+                  .trim()
+                  .replace(/[^a-zA-Z0-9._-]/g, "_");
+                const fname = `${base}.wav`;
+                if (cloned[fname]) {
+                  clonedMap[v.name] = cloned[fname];
+                }
+              }
+              if (Object.keys(clonedMap).length > 0) {
+                setClonedSamples((cs) => ({ ...clonedMap, ...cs }));
+              }
+            }
             return mergedList;
           });
         }
@@ -138,6 +156,10 @@ export default function App() {
 
   const handleAttachLocalSamples = (updates: Record<string, string>) => {
     setLocalSamples((prev) => ({ ...prev, ...updates }));
+  };
+
+  const handleAttachClonedSamples = (updates: Record<string, string>) => {
+    setClonedSamples((prev) => ({ ...prev, ...updates }));
   };
 
   const handleAddSceneFromVoice = (
@@ -191,7 +213,7 @@ export default function App() {
   const handleDownloadZip = async () => {
     setZipLoading(true);
     try {
-      const blob = await buildMergedZipBlob(voicesWithSamples, project);
+      const blob = await buildMergedZipBlob(voicesWithSamples, project, clonedSamples);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -288,6 +310,8 @@ export default function App() {
               onSelectVoice={setSelectedVoiceId}
               localSamples={localSamples}
               onAttachLocalSamples={handleAttachLocalSamples}
+              clonedSamples={clonedSamples}
+              onAttachClonedSamples={handleAttachClonedSamples}
               onAddSceneFromVoice={handleAddSceneFromVoice}
             />
           )}
